@@ -13,7 +13,9 @@ import {
   Loader2,
   Phone,
   Calendar,
-  DollarSign
+  DollarSign,
+  Edit2,
+  Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -63,8 +65,12 @@ export default function JRCobrancasDashboard() {
   const [logs, setLogs] = useState<Log[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isCronModalOpen, setIsCronModalOpen] = useState(false);
+  const [cronResult, setCronResult] = useState<any>(null);
   const [modalType, setModalType] = useState<'customer' | 'invoice' | null>(null);
+  const [editingItem, setEditingItem] = useState<any>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isCronRunning, setIsCronRunning] = useState(false);
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' } | null>(null);
 
   useEffect(() => {
@@ -130,14 +136,14 @@ export default function JRCobrancasDashboard() {
   };
 
   const handleRunCron = async () => {
-    console.log('Running manual cron...');
-    if (!confirm('Deseja processar os lembretes agora?')) return;
+    setIsCronRunning(true);
+    setIsCronModalOpen(true);
+    setCronResult(null);
     try {
       const res = await fetch('/api/cron/process-reminders');
       const data = await res.json();
-      console.log('Cron response:', data);
+      setCronResult(data);
       if (res.ok) {
-        showToast(`Processado! ${data.processed || 0} mensagens enviadas/logadas.`);
         fetchData();
       } else {
         showToast(data.error || 'Erro ao rodar cron', 'error');
@@ -145,6 +151,61 @@ export default function JRCobrancasDashboard() {
     } catch (err) {
       console.error('Cron error:', err);
       showToast('Erro ao rodar cron', 'error');
+    } finally {
+      setIsCronRunning(false);
+    }
+  };
+
+  const handleDeleteCustomer = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (!confirm('Tem certeza que deseja excluir este cliente? Todas as faturas relacionadas também serão excluídas.')) return;
+    try {
+      const res = await fetch(`/api/customers/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Cliente excluído com sucesso!');
+        fetchData();
+      } else {
+        const data = await res.json();
+        showToast(data.error || 'Erro ao excluir cliente', 'error');
+      }
+    } catch (err) {
+      showToast('Erro ao excluir cliente', 'error');
+    }
+  };
+
+  const handleDeleteInvoice = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (!confirm('Tem certeza que deseja excluir esta fatura?')) return;
+    try {
+      const res = await fetch(`/api/invoices/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Fatura excluída com sucesso!');
+        fetchData();
+      } else {
+        const data = await res.json();
+        showToast(data.error || 'Erro ao excluir fatura', 'error');
+      }
+    } catch (err) {
+      showToast('Erro ao excluir fatura', 'error');
+    }
+  };
+
+  const handleUpdateTemplate = async (template: Template, newText: string) => {
+    try {
+      const res = await fetch('/api/templates', {
+        method: 'PATCH',
+        body: JSON.stringify({ id: template.id, body_text: newText }),
+        headers: { 'Content-Type': 'application/json' }
+      });
+      if (res.ok) {
+        showToast('Template atualizado com sucesso!');
+        fetchData();
+      } else {
+        const data = await res.json();
+        showToast(data.error || 'Erro ao atualizar template', 'error');
+      }
+    } catch (err) {
+      showToast('Erro ao atualizar template', 'error');
     }
   };
 
@@ -192,7 +253,7 @@ export default function JRCobrancasDashboard() {
               Processar Fila
             </button>
             <button 
-              onClick={() => { setModalType('customer'); setIsModalOpen(true); }}
+              onClick={() => { setModalType('customer'); setEditingItem(null); setIsModalOpen(true); }}
               className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all text-sm font-semibold shadow-lg shadow-blue-200 active:scale-95"
             >
               <Plus size={18} />
@@ -258,7 +319,7 @@ export default function JRCobrancasDashboard() {
                       <div className="flex justify-between items-center mb-4">
                         <h2 className="text-lg font-semibold">Faturas em Aberto</h2>
                         <button 
-                          onClick={() => { setModalType('invoice'); setIsModalOpen(true); }}
+                          onClick={() => { setModalType('invoice'); setEditingItem(null); setIsModalOpen(true); }}
                           className="text-blue-600 hover:text-blue-700 font-medium text-sm flex items-center gap-1"
                         >
                           <Plus size={14} /> Adicionar Fatura
@@ -288,21 +349,42 @@ export default function JRCobrancasDashboard() {
                                 </div>
                               </div>
                               <div className="flex items-center gap-8">
-                                <div className="text-right">
+                                <div className="flex flex-col items-end gap-1">
                                   <p className="text-xl font-black text-slate-900 tracking-tight">R$ {Number(inv.amount).toFixed(2)}</p>
-                                  <span className={`text-[10px] uppercase tracking-widest font-black px-3 py-1 rounded-full mt-1 inline-block ${inv.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
-                                    {inv.status === 'open' ? 'Pendente' : 'Liquidada'}
+                                  <span className={`text-[10px] uppercase tracking-[0.15em] font-black px-3 py-1 rounded-lg inline-block ${
+                                    inv.status === 'paid' ? 'bg-blue-100 text-blue-700' : 
+                                    inv.status === 'cancelled' ? 'bg-rose-100 text-rose-700' : 
+                                    'bg-orange-100 text-orange-700'
+                                  }`}>
+                                    {inv.status === 'open' ? 'PENDENTE' : 
+                                     inv.status === 'paid' ? 'LIQUIDADA' : 'CANCELADA'}
                                   </span>
                                 </div>
-                                {inv.status === 'open' && (
+                                <div className="flex items-center gap-2">
                                   <button 
-                                    onClick={() => handleMarkAsPaid(inv.id)}
-                                    className="p-3 bg-slate-900 text-white rounded-2xl hover:bg-blue-600 transition-all shadow-lg shadow-slate-200 active:scale-90"
-                                    title="Marcar como paga"
+                                    onClick={(e) => { e.stopPropagation(); setModalType('invoice'); setEditingItem(inv); setIsModalOpen(true); }}
+                                    className="p-3 bg-slate-50 text-slate-400 rounded-2xl hover:bg-white hover:text-blue-600 hover:shadow-md transition-all active:scale-90"
+                                    title="Editar fatura"
                                   >
-                                    <CheckCircle size={20} />
+                                    <Edit2 size={18} />
                                   </button>
-                                )}
+                                  <button 
+                                    onClick={(e) => handleDeleteInvoice(e, inv.id)}
+                                    className="p-3 bg-slate-50 text-slate-400 rounded-2xl hover:bg-white hover:text-rose-600 hover:shadow-md transition-all active:scale-90"
+                                    title="Excluir fatura"
+                                  >
+                                    <Trash2 size={18} />
+                                  </button>
+                                  {inv.status === 'open' && (
+                                    <button 
+                                      onClick={(e) => { e.stopPropagation(); handleMarkAsPaid(inv.id); }}
+                                      className="p-3 bg-slate-900 text-white rounded-2xl hover:bg-emerald-600 transition-all shadow-lg shadow-slate-200 active:scale-90"
+                                      title="Marcar como paga"
+                                    >
+                                      <CheckCircle size={18} />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </motion.div>
                           ))
@@ -333,7 +415,22 @@ export default function JRCobrancasDashboard() {
                           </p>
                           <div className="pt-5 border-t border-slate-50 flex justify-between items-center">
                             <span className="text-[10px] font-bold text-slate-300 uppercase tracking-widest">{c.timezone}</span>
-                            <button className="text-blue-600 text-xs font-black uppercase tracking-widest hover:text-blue-800 transition-colors">Detalhes</button>
+                            <div className="flex items-center gap-2">
+                              <button 
+                                onClick={(e) => { e.stopPropagation(); setModalType('customer'); setEditingItem(c); setIsModalOpen(true); }}
+                                className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                title="Editar"
+                              >
+                                <Edit2 size={16} />
+                              </button>
+                              <button 
+                                onClick={(e) => handleDeleteCustomer(e, c.id)}
+                                className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                title="Excluir"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
                           </div>
                         </motion.div>
                       ))}
@@ -374,12 +471,21 @@ export default function JRCobrancasDashboard() {
                               <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Corpo da Mensagem</label>
                               <div className="relative">
                                 <textarea 
+                                  id={`template-${t.id}`}
                                   defaultValue={t.body_text}
                                   rows={4}
                                   className="w-full px-6 py-4 bg-white border border-slate-200 rounded-3xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none text-sm leading-relaxed text-slate-600 resize-none shadow-sm"
                                 />
                                 <div className="absolute bottom-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <button className="px-4 py-2 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-blue-600 transition-all">Salvar Alteração</button>
+                                  <button 
+                                    onClick={() => {
+                                      const textarea = document.getElementById(`template-${t.id}`) as HTMLTextAreaElement;
+                                      handleUpdateTemplate(t, textarea.value);
+                                    }}
+                                    className="px-4 py-2 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-blue-600 transition-all"
+                                  >
+                                    Salvar Alteração
+                                  </button>
                                 </div>
                               </div>
                             </div>
@@ -464,7 +570,87 @@ export default function JRCobrancasDashboard() {
       </AnimatePresence>
 
       {/* Modals */}
-      {isModalOpen && (
+      <AnimatePresence>
+        {isCronModalOpen && (
+          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-lg overflow-hidden"
+            >
+              <div className="p-8 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-slate-200">
+                    <Calendar size={24} />
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-black text-slate-800 tracking-tight">Processamento de Fila</h2>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Automação Evolution API</p>
+                  </div>
+                </div>
+                {!isCronRunning && (
+                  <button 
+                    onClick={() => setIsCronModalOpen(false)} 
+                    className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all active:scale-90"
+                  >
+                    <Plus className="rotate-45" size={24} />
+                  </button>
+                )}
+              </div>
+              <div className="p-8">
+                {isCronRunning ? (
+                  <div className="flex flex-col items-center justify-center py-10 gap-6">
+                    <div className="relative">
+                      <div className="w-20 h-20 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin" />
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <Send className="text-blue-600 animate-pulse" size={24} />
+                      </div>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-lg font-black text-slate-800 tracking-tight mb-1">Enviando Mensagens...</p>
+                      <p className="text-sm text-slate-400 font-medium">Isso pode levar alguns segundos.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {cronResult ? (
+                      <div className="space-y-6">
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="p-6 bg-emerald-50 rounded-3xl border border-emerald-100">
+                            <p className="text-[10px] font-black text-emerald-600 uppercase tracking-widest mb-1">Processados</p>
+                            <p className="text-3xl font-black text-emerald-700">{cronResult.processed || 0}</p>
+                          </div>
+                          <div className="p-6 bg-blue-50 rounded-3xl border border-blue-100">
+                            <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest mb-1">Total Faturas</p>
+                            <p className="text-3xl font-black text-blue-700">{invoices.length}</p>
+                          </div>
+                        </div>
+                        <div className="p-6 bg-slate-50 rounded-3xl border border-slate-100">
+                          <p className="text-sm text-slate-600 font-medium leading-relaxed">
+                            O processamento foi concluído com sucesso. As mensagens foram enviadas para a Evolution API e registradas nos logs do sistema.
+                          </p>
+                        </div>
+                        <button 
+                          onClick={() => setIsCronModalOpen(false)}
+                          className="w-full py-4 bg-slate-900 text-white font-black uppercase tracking-widest rounded-2xl hover:bg-slate-800 transition-all shadow-xl active:scale-[0.98]"
+                        >
+                          Fechar Relatório
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="text-center py-6">
+                        <p className="text-slate-500 font-medium">Erro ao carregar resultado do processamento.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {isModalOpen && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <motion.div 
             initial={{ scale: 0.9, opacity: 0 }}
@@ -478,9 +664,11 @@ export default function JRCobrancasDashboard() {
                 </div>
                 <div>
                   <h2 className="text-xl font-black text-slate-800 tracking-tight">
-                    {modalType === 'customer' ? 'Novo Cliente' : 'Nova Fatura'}
+                    {editingItem ? 'Editar' : 'Novo'} {modalType === 'customer' ? 'Cliente' : 'Fatura'}
                   </h2>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Preencha os dados abaixo</p>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                    {editingItem ? 'Atualize os dados abaixo' : 'Preencha os dados abaixo'}
+                  </p>
                 </div>
               </div>
               <button 
@@ -507,10 +695,13 @@ export default function JRCobrancasDashboard() {
               }
 
               const endpoint = modalType === 'customer' ? '/api/customers' : '/api/invoices';
+              const url = editingItem ? `${endpoint}/${editingItem.id}` : endpoint;
+              const method = editingItem ? 'PUT' : 'POST';
+
               try {
-                console.log(`Saving ${modalType}...`, data);
-                const res = await fetch(endpoint, {
-                  method: 'POST',
+                console.log(`${editingItem ? 'Updating' : 'Saving'} ${modalType}...`, data);
+                const res = await fetch(url, {
+                  method,
                   body: JSON.stringify(data),
                   headers: { 'Content-Type': 'application/json' }
                 });
@@ -518,8 +709,9 @@ export default function JRCobrancasDashboard() {
                 const result = await res.json();
                 
                 if (res.ok) {
-                  showToast(`${modalType === 'customer' ? 'Cliente' : 'Fatura'} salvo com sucesso!`);
+                  showToast(`${modalType === 'customer' ? 'Cliente' : 'Fatura'} ${editingItem ? 'atualizado' : 'salvo'} com sucesso!`);
                   setIsModalOpen(false);
+                  setEditingItem(null);
                   fetchData();
                   form.reset();
                 } else {
@@ -539,6 +731,7 @@ export default function JRCobrancasDashboard() {
                     <input 
                       name="name" 
                       required 
+                      defaultValue={editingItem?.name}
                       placeholder="Ex: João Silva"
                       className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" 
                     />
@@ -549,6 +742,7 @@ export default function JRCobrancasDashboard() {
                       <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
                       <input 
                         name="phone" 
+                        defaultValue={editingItem?.phone}
                         placeholder="5511999999999" 
                         required 
                         className="w-full pl-12 pr-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" 
@@ -561,7 +755,7 @@ export default function JRCobrancasDashboard() {
                       <input 
                         type="checkbox" 
                         name="opt_in" 
-                        defaultChecked 
+                        defaultChecked={editingItem ? editingItem.opt_in : true} 
                         id="opt_in" 
                         className="peer w-6 h-6 border-2 border-slate-300 rounded-lg checked:bg-blue-600 checked:border-blue-600 transition-all appearance-none cursor-pointer" 
                       />
@@ -574,25 +768,65 @@ export default function JRCobrancasDashboard() {
                 <div className="space-y-5">
                   <div className="group">
                     <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Cliente</label>
-                    <select name="customer_id" required className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all appearance-none cursor-pointer">
+                    <select 
+                      name="customer_id" 
+                      required 
+                      defaultValue={editingItem?.customer_id}
+                      className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all appearance-none cursor-pointer"
+                    >
                       <option value="">Selecione um cliente...</option>
                       {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
                   </div>
                   <div className="group">
                     <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Descrição da Fatura</label>
-                    <input name="description" required placeholder="Ex: Mensalidade Março" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" />
+                    <input 
+                      name="description" 
+                      required 
+                      defaultValue={editingItem?.description}
+                      placeholder="Ex: Mensalidade Março" 
+                      className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" 
+                    />
                   </div>
                   <div className="grid grid-cols-2 gap-5">
                     <div className="group">
                       <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Valor (R$)</label>
-                      <input name="amount" type="number" step="0.01" required placeholder="0,00" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" />
+                      <input 
+                        name="amount" 
+                        type="number" 
+                        step="0.01" 
+                        required 
+                        defaultValue={editingItem?.amount}
+                        placeholder="0,00" 
+                        className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" 
+                      />
                     </div>
                     <div className="group">
                       <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Vencimento</label>
-                      <input name="due_date" type="date" required className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all" />
+                      <input 
+                        name="due_date" 
+                        type="date" 
+                        required 
+                        defaultValue={editingItem?.due_date}
+                        className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all" 
+                      />
                     </div>
                   </div>
+                  {editingItem && (
+                    <div className="group">
+                      <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Status</label>
+                      <select 
+                        name="status" 
+                        required 
+                        defaultValue={editingItem?.status}
+                        className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all appearance-none cursor-pointer"
+                      >
+                        <option value="open">Pendente</option>
+                        <option value="paid">Liquidada</option>
+                        <option value="cancelled">Cancelada</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
               <button 
@@ -616,6 +850,7 @@ export default function JRCobrancasDashboard() {
           </motion.div>
         </div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

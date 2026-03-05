@@ -2,8 +2,8 @@ import type {Metadata} from 'next';
 import './globals.css'; // Global styles
 
 export const metadata: Metadata = {
-  title: 'My Google AI Studio App',
-  description: 'My Google AI Studio App',
+  title: 'JR Cobranças | Gestão Inteligente',
+  description: 'Sistema de automação de cobranças e gestão de faturas.',
 };
 
 export default function RootLayout({children}: {children: React.ReactNode}) {
