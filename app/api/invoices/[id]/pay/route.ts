@@ -23,14 +23,14 @@ export async function POST(
     const { data: template } = await supabaseAdmin
       .from('message_templates')
       .select('*')
-      .eq('event_type', 'PAID')
+      .eq('key', 'paid')
       .single();
 
-    if (template && template.is_active && invoice.customers.opt_in) {
+    if (template && invoice.customers.opt_in) {
       const customer = invoice.customers;
       
       // Prepare message text by replacing placeholders
-      const messageText = template.body_text
+      const messageText = template.text
         .replace('{{nome}}', customer.name)
         .replace('{{descricao}}', invoice.description)
         .replace('{{valor}}', Number(invoice.amount).toFixed(2));
@@ -41,9 +41,13 @@ export async function POST(
       // Log
       await supabaseAdmin.from('message_logs').insert({
         invoice_id: invoice.id,
-        event_type: 'PAID',
+        customer_id: customer.id,
+        kind: 'paid',
+        phone: customer.phone,
+        message: messageText,
         status: sendResult.status,
-        response_payload: sendResult.response,
+        response: sendResult.response,
+        error: sendResult.status === 'FAILED' ? JSON.stringify(sendResult.response) : null,
       });
     }
 

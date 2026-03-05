@@ -49,7 +49,10 @@ type Template = {
 type Log = {
   id: string;
   invoice_id: string;
-  event_type: string;
+  customer_id: string;
+  kind: string;
+  phone: string;
+  message: string;
   status: string;
   response: any;
   created_at: string;
@@ -246,6 +249,13 @@ export default function JRCobrancasDashboard() {
           </div>
           
           <div className="flex items-center gap-4">
+            <button 
+              onClick={() => window.location.href = '/admin/template'}
+              className="hidden md:flex items-center gap-2 px-5 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl hover:bg-slate-50 transition-all text-sm font-semibold shadow-sm active:scale-95"
+            >
+              <Settings size={16} />
+              Templates
+            </button>
             <button 
               onClick={handleRunCron}
               className="hidden md:flex items-center gap-2 px-5 py-2.5 bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition-all text-sm font-semibold shadow-lg shadow-slate-200 active:scale-95"
@@ -513,7 +523,7 @@ export default function JRCobrancasDashboard() {
                                 {new Date(log.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
                               </td>
                               <td className="py-5 px-6">
-                                <span className="px-3 py-1 bg-slate-100 text-slate-600 text-[10px] font-black rounded-full uppercase tracking-widest">{log.event_type}</span>
+                                <span className="px-3 py-1 bg-slate-100 text-slate-600 text-[10px] font-black rounded-full uppercase tracking-widest">{log.kind}</span>
                               </td>
                               <td className="py-5 px-6 text-sm font-bold text-slate-800">{log.invoices?.description}</td>
                               <td className="py-5 px-6">
