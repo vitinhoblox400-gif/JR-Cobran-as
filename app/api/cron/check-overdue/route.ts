@@ -10,9 +10,12 @@ export async function GET(request: Request) {
   // Security check: Check for CRON_SECRET or Vercel Cron header
   const authHeader = request.headers.get('authorization');
   const isVercelCron = request.headers.get('x-vercel-cron') === '1';
+  const referer = request.headers.get('referer');
+  const host = request.headers.get('host');
+  const isInternal = (referer && host && referer.includes(host)) || (process.env.APP_URL && referer && referer.startsWith(process.env.APP_URL));
   
-  if (!isVercelCron && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    return new Response('Unauthorized', { status: 401 });
+  if (process.env.CRON_SECRET && !isVercelCron && !isInternal && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {

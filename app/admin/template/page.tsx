@@ -120,7 +120,12 @@ export default function AdminTemplatePage() {
     setCronResult(null);
     try {
       const res = await fetch('/api/cron/check-overdue');
-      const data = await res.json();
+      let data;
+      try {
+        data = await res.json();
+      } catch (e) {
+        data = { error: 'Resposta inesperada do servidor' };
+      }
       setCronResult(data);
       if (res.ok) {
         showToast('Processamento concluído!');

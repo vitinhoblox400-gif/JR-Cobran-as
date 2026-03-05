@@ -15,12 +15,23 @@ export async function sendWhatsAppMessage(phone: string, message: string) {
     return { status: 'DRAFT', response: { message: 'Evolution API credentials missing' } };
   }
 
+  // Normalize API_URL: remove trailing slash and ensure it's trimmed
+  let baseUrl = API_URL.trim().replace(/\/+$/, '');
+  
+  // Ensure protocol is present
+  if (!baseUrl.startsWith('http://') && !baseUrl.startsWith('https://')) {
+    baseUrl = `https://${baseUrl}`;
+  }
+  
+  const instanceName = INSTANCE.trim();
+
   // Limpa o número para conter apenas dígitos
   const cleanNumber = phone.replace(/\D/g, '');
 
   try {
+    const url = `${baseUrl}/message/sendText/${instanceName}`;
     const response = await axios.post(
-      `${API_URL}/message/sendText/${INSTANCE}`,
+      url,
       {
         number: cleanNumber,
         text: message,
@@ -34,8 +45,10 @@ export async function sendWhatsAppMessage(phone: string, message: string) {
     );
     return { status: 'SENT', response: response.data };
   } catch (error: any) {
-    console.error('[Evolution API] Error sending message:', error.response?.data || error.message);
-    return { status: 'FAILED', response: error.response?.data || error.message };
+    const errorData = error.response?.data || error.message;
+    const url = `${baseUrl}/message/sendText/${instanceName}`;
+    console.error('[Evolution API] Error sending message to', cleanNumber, 'at', url, ':', errorData);
+    return { status: 'FAILED', response: errorData };
   }
 }
 
