@@ -1,5 +1,5 @@
 {
-  "name": "ZapBilling - Controle de Cobranças",
-  "description": "Sistema de gestão de faturas com automação de cobrança via WhatsApp Cloud API.",
+  "name": "JR Cobranças",
+  "description": "Sistema de gestão de faturas com automação de cobrança via Evolution API.",
   "requestFramePermissions": []
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { sendTemplateMessage } from '@/lib/whatsapp';
+import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { format, addDays, isSameDay, parseISO } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
 
@@ -65,40 +65,16 @@ export async function GET(request: Request) {
 
           if (existingLog) continue;
 
-          // Prepare message
-          const variables = {
-            nome: customer.name,
-            descricao: invoice.description,
-            valor: invoice.amount.toString(),
-            data_venc: format(dueDate, 'dd/MM/yyyy'),
-            dias: Math.abs(template.days_offset).toString(),
-          };
+          // Prepare message text by replacing placeholders
+          const messageText = template.body_text
+            .replace('{{nome}}', customer.name)
+            .replace('{{descricao}}', invoice.description)
+            .replace('{{valor}}', Number(invoice.amount).toFixed(2))
+            .replace('{{data_venc}}', format(dueDate, 'dd/MM/yyyy'))
+            .replace('{{dias}}', Math.abs(template.days_offset).toString());
 
-          let sendResult;
-          if (template.template_name) {
-            // Real send via Template
-            // Mapping variables to Meta format (order matters in your Meta template)
-            // Example: {{1}} = nome, {{2}} = descricao, {{3}} = valor...
-            const components = [
-              {
-                type: 'body',
-                parameters: [
-                  { type: 'text', text: variables.nome },
-                  { type: 'text', text: variables.descricao },
-                  { type: 'text', text: variables.valor },
-                  { type: 'text', text: variables.data_venc },
-                ],
-              },
-            ];
-            sendResult = await sendTemplateMessage({
-              to: customer.phone,
-              templateName: template.template_name,
-              components,
-            });
-          } else {
-            // Draft mode: just log it
-            sendResult = { status: 'DRAFT', response: { message: 'No template_name configured. Message text would be: ' + template.body_text } };
-          }
+          // Send via Evolution API
+          const sendResult = await sendWhatsAppMessage(customer.phone, messageText);
 
           // Log the attempt
           await supabaseAdmin.from('message_logs').insert({

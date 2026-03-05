@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { sendTemplateMessage, sendFreeTextMessage } from '@/lib/whatsapp';
-import { format, parseISO } from 'date-fns';
+import { sendWhatsAppMessage } from '@/lib/whatsapp';
 
 export async function POST(
   request: Request,
@@ -29,39 +28,15 @@ export async function POST(
 
     if (template && template.is_active && invoice.customers.opt_in) {
       const customer = invoice.customers;
-      const variables = {
-        nome: customer.name,
-        descricao: invoice.description,
-        valor: invoice.amount.toString(),
-      };
+      
+      // Prepare message text by replacing placeholders
+      const messageText = template.body_text
+        .replace('{{nome}}', customer.name)
+        .replace('{{descricao}}', invoice.description)
+        .replace('{{valor}}', Number(invoice.amount).toFixed(2));
 
-      let sendResult;
-      if (template.template_name) {
-        // Try template
-        sendResult = await sendTemplateMessage({
-          to: customer.phone,
-          templateName: template.template_name,
-          components: [
-            {
-              type: 'body',
-              parameters: [
-                { type: 'text', text: variables.nome },
-                { type: 'text', text: variables.descricao },
-                { type: 'text', text: variables.valor },
-              ],
-            },
-          ],
-        });
-      } else {
-        // Fallback to free text if within 24h window or just log
-        // Note: Free text only works if customer messaged us in last 24h
-        const text = template.body_text
-          .replace('{{nome}}', variables.nome)
-          .replace('{{descricao}}', variables.descricao)
-          .replace('{{valor}}', variables.valor);
-        
-        sendResult = await sendFreeTextMessage(customer.phone, text);
-      }
+      // Send via Evolution API
+      const sendResult = await sendWhatsAppMessage(customer.phone, messageText);
 
       // Log
       await supabaseAdmin.from('message_logs').insert({

@@ -55,7 +55,7 @@ type Log = {
   invoices?: { description: string };
 };
 
-export default function ZapBillingDashboard() {
+export default function JRCobrancasDashboard() {
   const [activeTab, setActiveTab] = useState<'customers' | 'invoices' | 'templates' | 'logs'>('invoices');
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -64,6 +64,27 @@ export default function ZapBillingDashboard() {
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalType, setModalType] = useState<'customer' | 'invoice' | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' } | null>(null);
+
+  useEffect(() => {
+    if (toast) {
+      const timer = setTimeout(() => setToast(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [toast]);
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+  };
+
+  // --- Stats ---
+  const stats = {
+    totalOpen: invoices.filter(i => i.status === 'open').reduce((acc, i) => acc + Number(i.amount), 0),
+    totalPaid: invoices.filter(i => i.status === 'paid').reduce((acc, i) => acc + Number(i.amount), 0),
+    customerCount: customers.length,
+    pendingMessages: invoices.filter(i => i.status === 'open').length * 3 // Estimate
+  };
 
   // --- Fetch Data ---
   const fetchData = async () => {
@@ -96,24 +117,34 @@ export default function ZapBillingDashboard() {
     if (!confirm('Confirmar pagamento e enviar mensagem?')) return;
     try {
       const res = await fetch(`/api/invoices/${id}/pay`, { method: 'POST' });
+      const result = await res.json();
       if (res.ok) {
+        showToast('Pagamento confirmado e mensagem enviada!');
         fetchData();
-        alert('Pagamento processado!');
+      } else {
+        showToast(result.error || 'Erro ao processar pagamento', 'error');
       }
     } catch (err) {
-      alert('Erro ao processar pagamento');
+      showToast('Erro ao processar pagamento', 'error');
     }
   };
 
   const handleRunCron = async () => {
+    console.log('Running manual cron...');
     if (!confirm('Deseja processar os lembretes agora?')) return;
     try {
       const res = await fetch('/api/cron/process-reminders');
       const data = await res.json();
-      alert(`Processado! ${data.processed || 0} mensagens enviadas/logadas.`);
-      fetchData();
+      console.log('Cron response:', data);
+      if (res.ok) {
+        showToast(`Processado! ${data.processed || 0} mensagens enviadas/logadas.`);
+        fetchData();
+      } else {
+        showToast(data.error || 'Erro ao rodar cron', 'error');
+      }
     } catch (err) {
-      alert('Erro ao rodar cron');
+      console.error('Cron error:', err);
+      showToast('Erro ao rodar cron', 'error');
     }
   };
 
@@ -121,62 +152,96 @@ export default function ZapBillingDashboard() {
   const TabButton = ({ id, icon: Icon, label }: { id: any, icon: any, label: string }) => (
     <button
       onClick={() => setActiveTab(id)}
-      className={`flex items-center gap-2 px-6 py-3 border-b-2 transition-all ${
+      className={`flex items-center gap-3 px-8 py-4 rounded-3xl transition-all duration-300 font-bold text-sm tracking-tight ${
         activeTab === id 
-          ? 'border-emerald-500 text-emerald-600 bg-emerald-50/50' 
-          : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50'
+          ? 'bg-white text-blue-700 shadow-lg shadow-blue-100/50 scale-105' 
+          : 'text-slate-400 hover:text-slate-600 hover:bg-white/50'
       }`}
     >
-      <Icon size={18} />
-      <span className="font-medium">{label}</span>
+      <Icon size={20} className={activeTab === id ? 'text-blue-600' : 'text-slate-300'} />
+      <span>{label}</span>
     </button>
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans selection:bg-blue-100">
       {/* Header */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-10 h-10 bg-emerald-500 rounded-xl flex items-center justify-center text-white shadow-lg shadow-emerald-200">
-              <Send size={20} />
+      <header className="bg-white/80 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <div className="relative group cursor-pointer">
+              <div className="text-4xl font-black italic tracking-tighter flex items-baseline transition-transform group-hover:scale-105">
+                <span className="text-blue-700">J</span>
+                <span className="text-orange-500 -ml-1">R</span>
+              </div>
+              <div className="absolute -top-1 -right-4 w-10 h-10 border-t-2 border-r-2 border-orange-400/30 rounded-tr-full transition-all group-hover:border-orange-400"></div>
             </div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-800">ZapBilling</h1>
+            <div className="h-10 w-px bg-slate-200 mx-2"></div>
+            <div className="flex flex-col">
+              <h1 className="text-sm font-black uppercase tracking-[0.2em] text-slate-800 leading-none">Cobranças</h1>
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Intelligent System</span>
+            </div>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-4">
             <button 
               onClick={handleRunCron}
-              className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition-all text-sm font-medium"
+              className="hidden md:flex items-center gap-2 px-5 py-2.5 bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition-all text-sm font-semibold shadow-lg shadow-slate-200 active:scale-95"
             >
               <Calendar size={16} />
-              Rodar Cron Manual
+              Processar Fila
             </button>
             <button 
               onClick={() => { setModalType('customer'); setIsModalOpen(true); }}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all text-sm font-medium shadow-md shadow-emerald-100"
+              className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all text-sm font-semibold shadow-lg shadow-blue-200 active:scale-95"
             >
-              <Plus size={16} />
+              <Plus size={18} />
               Novo Cliente
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-8">
-        {/* Tabs */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden mb-8">
-          <nav className="flex border-b border-slate-100">
+      <main className="max-w-7xl mx-auto px-6 py-10">
+        {/* Stats Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
+          {[
+            { label: 'Total em Aberto', value: `R$ ${stats.totalOpen.toFixed(2)}`, icon: DollarSign, color: 'text-blue-600', bg: 'bg-blue-50' },
+            { label: 'Total Recebido', value: `R$ ${stats.totalPaid.toFixed(2)}`, icon: CheckCircle, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Clientes Ativos', value: stats.customerCount, icon: Users, color: 'text-slate-600', bg: 'bg-slate-50' },
+            { label: 'Lembretes Pendentes', value: stats.pendingMessages, icon: Send, color: 'text-orange-600', bg: 'bg-orange-50' },
+          ].map((stat, i) => (
+            <motion.div 
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.1 }}
+              key={stat.label} 
+              className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition-all group"
+            >
+              <div className="flex justify-between items-start mb-4">
+                <div className={`p-3 ${stat.bg} ${stat.color} rounded-2xl transition-transform group-hover:scale-110`}>
+                  <stat.icon size={24} />
+                </div>
+              </div>
+              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">{stat.label}</p>
+              <h3 className="text-2xl font-black text-slate-800 tracking-tight">{stat.value}</h3>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* Content Area */}
+        <div className="bg-white rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-slate-200 overflow-hidden">
+          <nav className="flex border-b border-slate-100 p-2 bg-slate-50/50">
             <TabButton id="invoices" icon={FileText} label="Faturas" />
             <TabButton id="customers" icon={Users} label="Clientes" />
             <TabButton id="templates" icon={Settings} label="Configurações" />
-            <TabButton id="logs" icon={History} label="Logs de Envio" />
+            <TabButton id="logs" icon={History} label="Logs" />
           </nav>
 
           <div className="p-6">
             {loading ? (
               <div className="flex flex-col items-center justify-center py-20 gap-4">
-                <Loader2 className="animate-spin text-emerald-500" size={40} />
+                <Loader2 className="animate-spin text-blue-600" size={40} />
                 <p className="text-slate-400 animate-pulse">Carregando dados...</p>
               </div>
             ) : (
@@ -194,7 +259,7 @@ export default function ZapBillingDashboard() {
                         <h2 className="text-lg font-semibold">Faturas em Aberto</h2>
                         <button 
                           onClick={() => { setModalType('invoice'); setIsModalOpen(true); }}
-                          className="text-emerald-600 hover:text-emerald-700 font-medium text-sm flex items-center gap-1"
+                          className="text-blue-600 hover:text-blue-700 font-medium text-sm flex items-center gap-1"
                         >
                           <Plus size={14} /> Adicionar Fatura
                         </button>
@@ -204,36 +269,42 @@ export default function ZapBillingDashboard() {
                           <EmptyState message="Nenhuma fatura encontrada." />
                         ) : (
                           invoices.map(inv => (
-                            <div key={inv.id} className="flex items-center justify-between p-4 bg-white border border-slate-100 rounded-xl hover:border-emerald-200 transition-all shadow-sm group">
-                              <div className="flex items-center gap-4">
-                                <div className={`w-12 h-12 rounded-full flex items-center justify-center ${inv.status === 'paid' ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'}`}>
-                                  {inv.status === 'paid' ? <CheckCircle size={20} /> : <DollarSign size={20} />}
+                            <motion.div 
+                              layout
+                              key={inv.id} 
+                              className="flex items-center justify-between p-6 bg-white border border-slate-100 rounded-3xl hover:border-blue-200 transition-all shadow-sm hover:shadow-md group"
+                            >
+                              <div className="flex items-center gap-5">
+                                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-colors ${inv.status === 'paid' ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'}`}>
+                                  {inv.status === 'paid' ? <CheckCircle size={24} /> : <DollarSign size={24} />}
                                 </div>
                                 <div>
-                                  <h3 className="font-semibold text-slate-800">{inv.description}</h3>
-                                  <p className="text-sm text-slate-500 flex items-center gap-1">
-                                    <Users size={12} /> {inv.customers?.name} • <Calendar size={12} /> Vence em {new Date(inv.due_date).toLocaleDateString('pt-BR')}
-                                  </p>
+                                  <h3 className="font-bold text-slate-800 text-lg leading-tight mb-1">{inv.description}</h3>
+                                  <div className="flex items-center gap-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                    <span className="flex items-center gap-1"><Users size={12} /> {inv.customers?.name}</span>
+                                    <span className="w-1 h-1 bg-slate-200 rounded-full"></span>
+                                    <span className="flex items-center gap-1"><Calendar size={12} /> {new Date(inv.due_date).toLocaleDateString('pt-BR')}</span>
+                                  </div>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-6">
+                              <div className="flex items-center gap-8">
                                 <div className="text-right">
-                                  <p className="text-lg font-bold text-slate-900">R$ {Number(inv.amount).toFixed(2)}</p>
-                                  <span className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full ${inv.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                                    {inv.status === 'open' ? 'Em Aberto' : 'Paga'}
+                                  <p className="text-xl font-black text-slate-900 tracking-tight">R$ {Number(inv.amount).toFixed(2)}</p>
+                                  <span className={`text-[10px] uppercase tracking-widest font-black px-3 py-1 rounded-full mt-1 inline-block ${inv.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
+                                    {inv.status === 'open' ? 'Pendente' : 'Liquidada'}
                                   </span>
                                 </div>
                                 {inv.status === 'open' && (
                                   <button 
                                     onClick={() => handleMarkAsPaid(inv.id)}
-                                    className="p-2 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-500 hover:text-white transition-all opacity-0 group-hover:opacity-100"
+                                    className="p-3 bg-slate-900 text-white rounded-2xl hover:bg-blue-600 transition-all shadow-lg shadow-slate-200 active:scale-90"
                                     title="Marcar como paga"
                                   >
                                     <CheckCircle size={20} />
                                   </button>
                                 )}
                               </div>
-                            </div>
+                            </motion.div>
                           ))
                         )}
                       </div>
@@ -243,73 +314,73 @@ export default function ZapBillingDashboard() {
                   {activeTab === 'customers' && (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                       {customers.map(c => (
-                        <div key={c.id} className="p-5 bg-white border border-slate-100 rounded-2xl shadow-sm hover:shadow-md transition-all">
-                          <div className="flex justify-between items-start mb-4">
-                            <div className="w-12 h-12 bg-slate-100 rounded-xl flex items-center justify-center text-slate-500">
-                              <Users size={24} />
+                        <motion.div 
+                          layout
+                          key={c.id} 
+                          className="p-6 bg-white border border-slate-100 rounded-[2rem] shadow-sm hover:shadow-xl transition-all group"
+                        >
+                          <div className="flex justify-between items-start mb-6">
+                            <div className="w-14 h-14 bg-slate-50 rounded-2xl flex items-center justify-center text-slate-400 group-hover:bg-blue-50 group-hover:text-blue-600 transition-colors">
+                              <Users size={28} />
                             </div>
-                            <div className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase ${c.opt_in ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                              {c.opt_in ? 'Opt-in Ativo' : 'Sem Opt-in'}
+                            <div className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${c.opt_in ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-500'}`}>
+                              {c.opt_in ? 'WhatsApp Ativo' : 'Sem Autorização'}
                             </div>
                           </div>
-                          <h3 className="text-lg font-bold text-slate-800 mb-1">{c.name}</h3>
-                          <p className="text-slate-500 text-sm flex items-center gap-2 mb-4">
-                            <Phone size={14} /> {c.phone}
+                          <h3 className="text-xl font-black text-slate-800 mb-1 tracking-tight">{c.name}</h3>
+                          <p className="text-slate-400 text-sm font-semibold flex items-center gap-2 mb-6">
+                            <Phone size={14} className="text-blue-500" /> {c.phone}
                           </p>
-                          <div className="pt-4 border-t border-slate-50 flex justify-between items-center">
-                            <span className="text-xs text-slate-400">{c.timezone}</span>
-                            <button className="text-emerald-600 text-xs font-bold hover:underline">Ver Faturas</button>
+                          <div className="pt-5 border-t border-slate-50 flex justify-between items-center">
+                            <span className="text-[10px] font-bold text-slate-300 uppercase tracking-widest">{c.timezone}</span>
+                            <button className="text-blue-600 text-xs font-black uppercase tracking-widest hover:text-blue-800 transition-colors">Detalhes</button>
                           </div>
-                        </div>
+                        </motion.div>
                       ))}
                     </div>
                   )}
 
                   {activeTab === 'templates' && (
-                    <div className="space-y-6">
-                      <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl flex gap-3 text-amber-800 mb-6">
-                        <AlertCircle className="shrink-0" />
+                    <div className="space-y-8">
+                      <div className="bg-blue-50/50 border border-blue-100 p-6 rounded-[2rem] flex gap-4 text-blue-800">
+                        <div className="w-12 h-12 bg-white rounded-2xl shadow-sm flex items-center justify-center shrink-0">
+                          <AlertCircle className="text-blue-600" size={24} />
+                        </div>
                         <div className="text-sm">
-                          <p className="font-bold mb-1">Aviso sobre WhatsApp Cloud API</p>
-                          <p>Mensagens proativas (fora da janela de 24h) exigem <strong>Templates Aprovados</strong> no Meta. Se o campo &quot;Nome do Template&quot; estiver vazio, o sistema operará em modo rascunho (apenas log).</p>
+                          <p className="font-black uppercase tracking-widest text-xs mb-2">Configuração de Mensagens</p>
+                          <p className="text-blue-700/80 leading-relaxed">As mensagens são enviadas via <strong>Evolution API</strong>. Personalize seus textos usando as variáveis: <code>{"{{nome}}"}</code>, <code>{"{{valor}}"}</code>, <code>{"{{descricao}}"}</code>, <code>{"{{data_venc}}"}</code> e <code>{"{{dias}}"}</code>.</p>
                         </div>
                       </div>
-                      <div className="grid gap-6">
+                      <div className="grid gap-8">
                         {templates.map(t => (
-                          <div key={t.id} className="p-6 bg-slate-50 rounded-2xl border border-slate-200">
-                            <div className="flex justify-between items-center mb-4">
-                              <div className="flex items-center gap-3">
-                                <span className="px-3 py-1 bg-slate-800 text-white text-[10px] font-bold rounded-full">{t.event_type}</span>
-                                <h3 className="font-bold text-slate-700">
+                          <div key={t.id} className="p-8 bg-slate-50/50 rounded-[2.5rem] border border-slate-100 hover:border-blue-200 transition-all group">
+                            <div className="flex justify-between items-center mb-6">
+                              <div className="flex items-center gap-4">
+                                <span className="px-4 py-1.5 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-full">{t.event_type}</span>
+                                <h3 className="font-black text-slate-800 tracking-tight text-lg">
                                   {t.days_offset === 0 ? 'No dia do vencimento' : 
                                    t.days_offset < 0 ? `${Math.abs(t.days_offset)} dias antes` : 
                                    `${t.days_offset} dias após`}
                                 </h3>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs text-slate-400">Ativo</span>
-                                <div className={`w-10 h-5 rounded-full relative transition-all ${t.is_active ? 'bg-emerald-500' : 'bg-slate-300'}`}>
-                                  <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${t.is_active ? 'right-1' : 'left-1'}`} />
+                              <div className="flex items-center gap-3">
+                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{t.is_active ? 'Ativo' : 'Inativo'}</span>
+                                <div className={`w-12 h-6 rounded-full relative transition-all cursor-pointer ${t.is_active ? 'bg-blue-600' : 'bg-slate-300'}`}>
+                                  <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${t.is_active ? 'right-1' : 'left-1'}`} />
                                 </div>
                               </div>
                             </div>
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                              <div>
-                                <label className="block text-xs font-bold text-slate-400 uppercase mb-2">Nome do Template (Meta)</label>
-                                <input 
-                                  type="text" 
-                                  defaultValue={t.template_name}
-                                  placeholder="Ex: lembrete_cobranca_v1"
-                                  className="w-full px-4 py-2 bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none text-sm"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-xs font-bold text-slate-400 uppercase mb-2">Texto da Mensagem (Rascunho)</label>
+                            <div className="space-y-4">
+                              <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Corpo da Mensagem</label>
+                              <div className="relative">
                                 <textarea 
                                   defaultValue={t.body_text}
-                                  rows={3}
-                                  className="w-full px-4 py-2 bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none text-sm resize-none"
+                                  rows={4}
+                                  className="w-full px-6 py-4 bg-white border border-slate-200 rounded-3xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none text-sm leading-relaxed text-slate-600 resize-none shadow-sm"
                                 />
+                                <div className="absolute bottom-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <button className="px-4 py-2 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-blue-600 transition-all">Salvar Alteração</button>
+                                </div>
                               </div>
                             </div>
                           </div>
@@ -319,39 +390,47 @@ export default function ZapBillingDashboard() {
                   )}
 
                   {activeTab === 'logs' && (
-                    <div className="overflow-x-auto">
+                    <div className="overflow-hidden rounded-3xl border border-slate-100">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="border-b border-slate-100">
-                            <th className="py-4 px-2 text-xs font-bold text-slate-400 uppercase">Data</th>
-                            <th className="py-4 px-2 text-xs font-bold text-slate-400 uppercase">Evento</th>
-                            <th className="py-4 px-2 text-xs font-bold text-slate-400 uppercase">Fatura</th>
-                            <th className="py-4 px-2 text-xs font-bold text-slate-400 uppercase">Status</th>
-                            <th className="py-4 px-2 text-xs font-bold text-slate-400 uppercase">Resposta API</th>
+                          <tr className="bg-slate-50/50">
+                            <th className="py-5 px-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Data / Hora</th>
+                            <th className="py-5 px-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Evento</th>
+                            <th className="py-5 px-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Fatura</th>
+                            <th className="py-5 px-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Status</th>
+                            <th className="py-5 px-6 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Ações</th>
                           </tr>
                         </thead>
-                        <tbody>
+                        <tbody className="divide-y divide-slate-50">
                           {logs.map(log => (
-                            <tr key={log.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-all">
-                              <td className="py-4 px-2 text-sm text-slate-600">{new Date(log.created_at).toLocaleString('pt-BR')}</td>
-                              <td className="py-4 px-2">
-                                <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-[10px] font-bold rounded uppercase">{log.event_type}</span>
+                            <tr key={log.id} className="hover:bg-slate-50/30 transition-all group">
+                              <td className="py-5 px-6 text-sm font-semibold text-slate-500">
+                                {new Date(log.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
                               </td>
-                              <td className="py-4 px-2 text-sm font-medium text-slate-800">{log.invoices?.description}</td>
-                              <td className="py-4 px-2">
-                                <span className={`px-2 py-0.5 text-[10px] font-bold rounded uppercase ${
-                                  log.status === 'SENT' ? 'bg-emerald-100 text-emerald-700' : 
-                                  log.status === 'DRAFT' ? 'bg-blue-100 text-blue-700' : 'bg-rose-100 text-rose-700'
-                                }`}>
-                                  {log.status}
-                                </span>
+                              <td className="py-5 px-6">
+                                <span className="px-3 py-1 bg-slate-100 text-slate-600 text-[10px] font-black rounded-full uppercase tracking-widest">{log.event_type}</span>
                               </td>
-                              <td className="py-4 px-2">
+                              <td className="py-5 px-6 text-sm font-bold text-slate-800">{log.invoices?.description}</td>
+                              <td className="py-5 px-6">
+                                <div className="flex items-center gap-2">
+                                  <div className={`w-2 h-2 rounded-full ${
+                                    log.status === 'SENT' ? 'bg-emerald-500 animate-pulse' : 
+                                    log.status === 'DRAFT' ? 'bg-blue-500' : 'bg-rose-500'
+                                  }`} />
+                                  <span className={`text-[10px] font-black uppercase tracking-widest ${
+                                    log.status === 'SENT' ? 'text-emerald-700' : 
+                                    log.status === 'DRAFT' ? 'text-blue-700' : 'text-rose-700'
+                                  }`}>
+                                    {log.status}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-5 px-6 text-right">
                                 <button 
                                   onClick={() => alert(JSON.stringify(log.response_payload, null, 2))}
-                                  className="text-xs text-emerald-600 hover:underline"
+                                  className="px-4 py-2 bg-white border border-slate-200 text-slate-400 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-900 hover:text-white hover:border-slate-900 transition-all shadow-sm"
                                 >
-                                  Ver JSON
+                                  Ver Payload
                                 </button>
                               </td>
                             </tr>
@@ -367,6 +446,23 @@ export default function ZapBillingDashboard() {
         </div>
       </main>
 
+      {/* Toast Notification */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 50, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.9 }}
+            className={`fixed bottom-8 left-1/2 -translate-x-1/2 px-8 py-4 rounded-3xl shadow-2xl z-[100] flex items-center gap-3 font-bold text-sm tracking-tight ${
+              toast.type === 'success' ? 'bg-slate-900 text-white' : 'bg-rose-600 text-white'
+            }`}
+          >
+            {toast.type === 'success' ? <CheckCircle size={20} className="text-emerald-400" /> : <AlertCircle size={20} />}
+            {toast.message}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Modals */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -375,74 +471,146 @@ export default function ZapBillingDashboard() {
             animate={{ scale: 1, opacity: 1 }}
             className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden"
           >
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-              <h2 className="text-xl font-bold text-slate-800">
-                {modalType === 'customer' ? 'Novo Cliente' : 'Nova Fatura'}
-              </h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <Plus className="rotate-45" />
+            <div className="p-8 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-blue-200">
+                  {modalType === 'customer' ? <Users size={24} /> : <FileText size={24} />}
+                </div>
+                <div>
+                  <h2 className="text-xl font-black text-slate-800 tracking-tight">
+                    {modalType === 'customer' ? 'Novo Cliente' : 'Nova Fatura'}
+                  </h2>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Preencha os dados abaixo</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setIsModalOpen(false)} 
+                className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all active:scale-90"
+              >
+                <Plus className="rotate-45" size={24} />
               </button>
             </div>
-            <form className="p-6 space-y-4" onSubmit={async (e) => {
+            <form className="p-8 space-y-6" onSubmit={async (e) => {
               e.preventDefault();
-              const formData = new FormData(e.currentTarget);
-              const data = Object.fromEntries(formData.entries());
+              if (isSaving) return;
               
+              setIsSaving(true);
+              const form = e.currentTarget;
+              const formData = new FormData(form);
+              const data: any = Object.fromEntries(formData.entries());
+              
+              // Correctly handle checkbox for opt_in
+              if (modalType === 'customer') {
+                data.opt_in = formData.get('opt_in') === 'on';
+                // Ensure timezone is sent if required by DB
+                if (!data.timezone) data.timezone = 'America/Sao_Paulo';
+              }
+
               const endpoint = modalType === 'customer' ? '/api/customers' : '/api/invoices';
-              const res = await fetch(endpoint, {
-                method: 'POST',
-                body: JSON.stringify(data),
-                headers: { 'Content-Type': 'application/json' }
-              });
-              
-              if (res.ok) {
-                setIsModalOpen(false);
-                fetchData();
-              } else {
-                alert('Erro ao salvar');
+              try {
+                console.log(`Saving ${modalType}...`, data);
+                const res = await fetch(endpoint, {
+                  method: 'POST',
+                  body: JSON.stringify(data),
+                  headers: { 'Content-Type': 'application/json' }
+                });
+                
+                const result = await res.json();
+                
+                if (res.ok) {
+                  showToast(`${modalType === 'customer' ? 'Cliente' : 'Fatura'} salvo com sucesso!`);
+                  setIsModalOpen(false);
+                  fetchData();
+                  form.reset();
+                } else {
+                  showToast(result.error || 'Erro ao salvar', 'error');
+                }
+              } catch (err) {
+                console.error('Save error:', err);
+                showToast('Erro de conexão ao salvar', 'error');
+              } finally {
+                setIsSaving(false);
               }
             }}>
               {modalType === 'customer' ? (
-                <>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 uppercase mb-1">Nome Completo</label>
-                    <input name="name" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none" />
+                <div className="space-y-5">
+                  <div className="group">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Nome Completo</label>
+                    <input 
+                      name="name" 
+                      required 
+                      placeholder="Ex: João Silva"
+                      className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" 
+                    />
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 uppercase mb-1">WhatsApp (E.164)</label>
-                    <input name="phone" placeholder="+5511999999999" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none" />
+                  <div className="group">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">WhatsApp</label>
+                    <div className="relative">
+                      <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                      <input 
+                        name="phone" 
+                        placeholder="5511999999999" 
+                        required 
+                        className="w-full pl-12 pr-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" 
+                      />
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-2 ml-1">Formato: Código do país + DDD + Número (apenas dígitos)</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <input type="checkbox" name="opt_in" defaultChecked id="opt_in" className="w-4 h-4 text-emerald-500" />
-                    <label htmlFor="opt_in" className="text-sm text-slate-600">Cliente autorizou contato?</label>
+                  <div className="flex items-center gap-3 p-4 bg-blue-50/50 rounded-2xl border border-blue-100">
+                    <div className="relative flex items-center">
+                      <input 
+                        type="checkbox" 
+                        name="opt_in" 
+                        defaultChecked 
+                        id="opt_in" 
+                        className="peer w-6 h-6 border-2 border-slate-300 rounded-lg checked:bg-blue-600 checked:border-blue-600 transition-all appearance-none cursor-pointer" 
+                      />
+                      <CheckCircle className="absolute left-1 text-white opacity-0 peer-checked:opacity-100 transition-opacity pointer-events-none" size={16} />
+                    </div>
+                    <label htmlFor="opt_in" className="text-sm font-semibold text-slate-700 cursor-pointer select-none">Cliente autorizou contato via WhatsApp?</label>
                   </div>
-                </>
+                </div>
               ) : (
-                <>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 uppercase mb-1">Cliente</label>
-                    <select name="customer_id" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none">
+                <div className="space-y-5">
+                  <div className="group">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Cliente</label>
+                    <select name="customer_id" required className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all appearance-none cursor-pointer">
+                      <option value="">Selecione um cliente...</option>
                       {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 uppercase mb-1">Descrição</label>
-                    <input name="description" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none" />
+                  <div className="group">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Descrição da Fatura</label>
+                    <input name="description" required placeholder="Ex: Mensalidade Março" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" />
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-400 uppercase mb-1">Valor (R$)</label>
-                      <input name="amount" type="number" step="0.01" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none" />
+                  <div className="grid grid-cols-2 gap-5">
+                    <div className="group">
+                      <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Valor (R$)</label>
+                      <input name="amount" type="number" step="0.01" required placeholder="0,00" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300" />
                     </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-400 uppercase mb-1">Vencimento</label>
-                      <input name="due_date" type="date" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none" />
+                    <div className="group">
+                      <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-blue-600 transition-colors">Vencimento</label>
+                      <input name="due_date" type="date" required className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all" />
                     </div>
                   </div>
-                </>
+                </div>
               )}
-              <button type="submit" className="w-full py-3 bg-emerald-500 text-white font-bold rounded-xl hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-100">
-                Salvar Registro
+              <button 
+                type="submit" 
+                disabled={isSaving}
+                className="w-full py-4 bg-blue-600 text-white font-black uppercase tracking-widest rounded-2xl hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed transition-all shadow-xl shadow-blue-200 flex items-center justify-center gap-3 active:scale-[0.98]"
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="animate-spin" size={20} />
+                    Salvando...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle size={20} />
+                    Salvar Registro
+                  </>
+                )}
               </button>
             </form>
           </motion.div>
@@ -454,9 +622,12 @@ export default function ZapBillingDashboard() {
 
 function EmptyState({ message }: { message: string }) {
   return (
-    <div className="flex flex-col items-center justify-center py-12 text-slate-400">
-      <AlertCircle size={48} className="mb-2 opacity-20" />
-      <p>{message}</p>
+    <div className="flex flex-col items-center justify-center py-20 text-slate-400 bg-slate-50/50 rounded-[2rem] border-2 border-dashed border-slate-200">
+      <div className="w-20 h-20 bg-white rounded-3xl shadow-sm flex items-center justify-center mb-6">
+        <AlertCircle size={40} className="text-slate-200" />
+      </div>
+      <p className="font-bold text-slate-400 tracking-tight">{message}</p>
+      <p className="text-xs text-slate-300 mt-1">Tente adicionar um novo registro para começar.</p>
     </div>
   );
 }
