@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       description: body.description?.trim() || 'Fatura sem descrição',
       amount: Number(body.amount),
       due_date: body.due_date,
-      status: body.status || 'open'
+      status: body.status || 'pending'
     };
 
     console.log('[API] Inserting invoice data into Supabase:', invoiceData);

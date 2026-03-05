@@ -34,17 +34,16 @@ type Invoice = {
   description: string;
   amount: number;
   due_date: string;
-  status: 'open' | 'paid' | 'cancelled';
+  status: 'pending' | 'paid' | 'cancelled';
   customers?: { name: string };
 };
 
 type Template = {
   id: string;
-  event_type: string;
-  template_name: string;
-  body_text: string;
-  days_offset: number;
+  key: string;
+  text: string;
   is_active: boolean;
+  updated_at: string;
 };
 
 type Log = {
@@ -52,7 +51,7 @@ type Log = {
   invoice_id: string;
   event_type: string;
   status: string;
-  response_payload: any;
+  response: any;
   created_at: string;
   invoices?: { description: string };
 };
@@ -65,6 +64,8 @@ export default function JRCobrancasDashboard() {
   const [logs, setLogs] = useState<Log[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [itemToDelete, setItemToDelete] = useState<{ id: string, type: 'customer' | 'invoice', name: string } | null>(null);
   const [isCronModalOpen, setIsCronModalOpen] = useState(false);
   const [cronResult, setCronResult] = useState<any>(null);
   const [modalType, setModalType] = useState<'customer' | 'invoice' | null>(null);
@@ -86,10 +87,10 @@ export default function JRCobrancasDashboard() {
 
   // --- Stats ---
   const stats = {
-    totalOpen: invoices.filter(i => i.status === 'open').reduce((acc, i) => acc + Number(i.amount), 0),
+    totalOpen: invoices.filter(i => i.status === 'pending').reduce((acc, i) => acc + Number(i.amount), 0),
     totalPaid: invoices.filter(i => i.status === 'paid').reduce((acc, i) => acc + Number(i.amount), 0),
     customerCount: customers.length,
-    pendingMessages: invoices.filter(i => i.status === 'open').length * 3 // Estimate
+    pendingMessages: invoices.filter(i => i.status === 'pending').length * 3 // Estimate
   };
 
   // --- Fetch Data ---
@@ -140,7 +141,7 @@ export default function JRCobrancasDashboard() {
     setIsCronModalOpen(true);
     setCronResult(null);
     try {
-      const res = await fetch('/api/cron/process-reminders');
+      const res = await fetch('/api/cron/check-overdue');
       const data = await res.json();
       setCronResult(data);
       if (res.ok) {
@@ -156,37 +157,37 @@ export default function JRCobrancasDashboard() {
     }
   };
 
-  const handleDeleteCustomer = async (e: React.MouseEvent, id: string) => {
+  const handleDeleteCustomer = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
-    if (!confirm('Tem certeza que deseja excluir este cliente? Todas as faturas relacionadas também serão excluídas.')) return;
-    try {
-      const res = await fetch(`/api/customers/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        showToast('Cliente excluído com sucesso!');
-        fetchData();
-      } else {
-        const data = await res.json();
-        showToast(data.error || 'Erro ao excluir cliente', 'error');
-      }
-    } catch (err) {
-      showToast('Erro ao excluir cliente', 'error');
-    }
+    setItemToDelete({ id, type: 'customer', name });
+    setIsDeleteModalOpen(true);
   };
 
-  const handleDeleteInvoice = async (e: React.MouseEvent, id: string) => {
+  const handleDeleteInvoice = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
-    if (!confirm('Tem certeza que deseja excluir esta fatura?')) return;
+    setItemToDelete({ id, type: 'invoice', name });
+    setIsDeleteModalOpen(true);
+  };
+
+  const confirmDelete = async () => {
+    if (!itemToDelete) return;
+    setIsSaving(true);
     try {
-      const res = await fetch(`/api/invoices/${id}`, { method: 'DELETE' });
+      const endpoint = itemToDelete.type === 'customer' ? `/api/customers` : `/api/invoices`;
+      const res = await fetch(`${endpoint}/${itemToDelete.id}`, { method: 'DELETE' });
       if (res.ok) {
-        showToast('Fatura excluída com sucesso!');
+        showToast(`${itemToDelete.type === 'customer' ? 'Cliente' : 'Fatura'} excluído com sucesso!`);
         fetchData();
+        setIsDeleteModalOpen(false);
+        setItemToDelete(null);
       } else {
         const data = await res.json();
-        showToast(data.error || 'Erro ao excluir fatura', 'error');
+        showToast(data.error || 'Erro ao excluir', 'error');
       }
     } catch (err) {
-      showToast('Erro ao excluir fatura', 'error');
+      showToast('Erro ao excluir', 'error');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -194,7 +195,7 @@ export default function JRCobrancasDashboard() {
     try {
       const res = await fetch('/api/templates', {
         method: 'PATCH',
-        body: JSON.stringify({ id: template.id, body_text: newText }),
+        body: JSON.stringify({ id: template.id, text: newText }),
         headers: { 'Content-Type': 'application/json' }
       });
       if (res.ok) {
@@ -356,7 +357,7 @@ export default function JRCobrancasDashboard() {
                                     inv.status === 'cancelled' ? 'bg-rose-100 text-rose-700' : 
                                     'bg-orange-100 text-orange-700'
                                   }`}>
-                                    {inv.status === 'open' ? 'PENDENTE' : 
+                                    {inv.status === 'pending' ? 'PENDENTE' : 
                                      inv.status === 'paid' ? 'LIQUIDADA' : 'CANCELADA'}
                                   </span>
                                 </div>
@@ -369,13 +370,13 @@ export default function JRCobrancasDashboard() {
                                     <Edit2 size={18} />
                                   </button>
                                   <button 
-                                    onClick={(e) => handleDeleteInvoice(e, inv.id)}
+                                    onClick={(e) => handleDeleteInvoice(e, inv.id, inv.description)}
                                     className="p-3 bg-slate-50 text-slate-400 rounded-2xl hover:bg-white hover:text-rose-600 hover:shadow-md transition-all active:scale-90"
                                     title="Excluir fatura"
                                   >
                                     <Trash2 size={18} />
                                   </button>
-                                  {inv.status === 'open' && (
+                                  {inv.status === 'pending' && (
                                     <button 
                                       onClick={(e) => { e.stopPropagation(); handleMarkAsPaid(inv.id); }}
                                       className="p-3 bg-slate-900 text-white rounded-2xl hover:bg-emerald-600 transition-all shadow-lg shadow-slate-200 active:scale-90"
@@ -424,7 +425,7 @@ export default function JRCobrancasDashboard() {
                                 <Edit2 size={16} />
                               </button>
                               <button 
-                                onClick={(e) => handleDeleteCustomer(e, c.id)}
+                                onClick={(e) => handleDeleteCustomer(e, c.id, c.name)}
                                 className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                                 title="Excluir"
                               >
@@ -453,11 +454,9 @@ export default function JRCobrancasDashboard() {
                           <div key={t.id} className="p-8 bg-slate-50/50 rounded-[2.5rem] border border-slate-100 hover:border-blue-200 transition-all group">
                             <div className="flex justify-between items-center mb-6">
                               <div className="flex items-center gap-4">
-                                <span className="px-4 py-1.5 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-full">{t.event_type}</span>
+                                <span className="px-4 py-1.5 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-full">{t.key}</span>
                                 <h3 className="font-black text-slate-800 tracking-tight text-lg">
-                                  {t.days_offset === 0 ? 'No dia do vencimento' : 
-                                   t.days_offset < 0 ? `${Math.abs(t.days_offset)} dias antes` : 
-                                   `${t.days_offset} dias após`}
+                                  Template de Mensagem
                                 </h3>
                               </div>
                               <div className="flex items-center gap-3">
@@ -472,7 +471,7 @@ export default function JRCobrancasDashboard() {
                               <div className="relative">
                                 <textarea 
                                   id={`template-${t.id}`}
-                                  defaultValue={t.body_text}
+                                  defaultValue={t.text}
                                   rows={4}
                                   className="w-full px-6 py-4 bg-white border border-slate-200 rounded-3xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none text-sm leading-relaxed text-slate-600 resize-none shadow-sm"
                                 />
@@ -533,7 +532,7 @@ export default function JRCobrancasDashboard() {
                               </td>
                               <td className="py-5 px-6 text-right">
                                 <button 
-                                  onClick={() => alert(JSON.stringify(log.response_payload, null, 2))}
+                                  onClick={() => alert(JSON.stringify(log.response, null, 2))}
                                   className="px-4 py-2 bg-white border border-slate-200 text-slate-400 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-900 hover:text-white hover:border-slate-900 transition-all shadow-sm"
                                 >
                                   Ver Payload
@@ -571,6 +570,45 @@ export default function JRCobrancasDashboard() {
 
       {/* Modals */}
       <AnimatePresence>
+        {isDeleteModalOpen && (
+          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-sm overflow-hidden"
+            >
+              <div className="p-8 text-center">
+                <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-3xl flex items-center justify-center mx-auto mb-6">
+                  <Trash2 size={40} />
+                </div>
+                <h2 className="text-2xl font-black text-slate-800 tracking-tight mb-2">Confirmar Exclusão</h2>
+                <p className="text-slate-500 text-sm leading-relaxed mb-8">
+                  Tem certeza que deseja excluir <strong>{itemToDelete?.name}</strong>? 
+                  {itemToDelete?.type === 'customer' && " Todas as faturas relacionadas também serão removidas."}
+                  Esta ação não pode ser desfeita.
+                </p>
+                <div className="flex flex-col gap-3">
+                  <button 
+                    onClick={confirmDelete}
+                    disabled={isSaving}
+                    className="w-full py-4 bg-rose-600 text-white font-black uppercase tracking-widest rounded-2xl hover:bg-rose-700 transition-all shadow-xl shadow-rose-200 active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {isSaving ? <Loader2 className="animate-spin" size={20} /> : "Sim, Excluir Agora"}
+                  </button>
+                  <button 
+                    onClick={() => { setIsDeleteModalOpen(false); setItemToDelete(null); }}
+                    disabled={isSaving}
+                    className="w-full py-4 bg-slate-100 text-slate-600 font-black uppercase tracking-widest rounded-2xl hover:bg-slate-200 transition-all active:scale-[0.98]"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
         {isCronModalOpen && (
           <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
             <motion.div 
