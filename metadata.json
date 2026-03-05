@@ -1,0 +1,5 @@
+{
+  "name": "ZapBilling - Controle de Cobranças",
+  "description": "Sistema de gestão de faturas com automação de cobrança via WhatsApp Cloud API.",
+  "requestFramePermissions": []
+}
