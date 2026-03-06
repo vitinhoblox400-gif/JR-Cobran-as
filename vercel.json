@@ -1,7 +1,7 @@
 {
   "crons": [
     {
-      "path": "/api/cron/check-overdue",
+      "path": "/api/cron/run-messages?secret=dev_secret",
       "schedule": "0 9 * * *"
     }
   ]

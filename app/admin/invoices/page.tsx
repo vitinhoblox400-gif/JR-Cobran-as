@@ -1,0 +1,358 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { 
+  FileText, 
+  Plus, 
+  Search, 
+  Filter,
+  CheckCircle2, 
+  Clock, 
+  AlertCircle,
+  MoreVertical,
+  Calendar,
+  DollarSign,
+  User,
+  Trash2
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+
+export default function InvoicesPage() {
+  const [invoices, setInvoices] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
+  const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  const [newInvoice, setNewInvoice] = useState({
+    customer_id: '',
+    description: '',
+    amount: '',
+    due_date: '',
+  });
+
+  async function fetchData() {
+    setLoading(true);
+    const [
+      { data: invData },
+      { data: custData }
+    ] = await Promise.all([
+      supabase.from('invoices').select('*, customers(*)').order('due_date', { ascending: true }),
+      supabase.from('customers').select('*').order('name', { ascending: true })
+    ]);
+    setInvoices(invData || []);
+    setCustomers(custData || []);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  async function handleAddInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    const { error } = await supabase.from('invoices').insert([{
+      ...newInvoice,
+      amount: parseFloat(newInvoice.amount.replace(',', '.'))
+    }]);
+    if (!error) {
+      setNewInvoice({ customer_id: '', description: '', amount: '', due_date: '' });
+      setIsModalOpen(false);
+      fetchData();
+    }
+  }
+
+  async function handleConfirmPayment() {
+    if (!selectedInvoice) return;
+    setIsProcessing(true);
+    
+    try {
+      const res = await fetch('/api/invoices/confirm-paid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invoiceId: selectedInvoice.id }),
+      });
+
+      if (res.ok) {
+        setIsConfirmModalOpen(false);
+        setSelectedInvoice(null);
+        fetchData();
+      } else {
+        alert('Erro ao confirmar pagamento.');
+      }
+    } catch (error) {
+      console.error(error);
+      alert('Erro de conexão.');
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  async function handleDeleteInvoice(id: string) {
+    if (confirm('Excluir esta cobrança?')) {
+      await supabase.from('invoices').delete().eq('id', id);
+      fetchData();
+    }
+  }
+
+  const filteredInvoices = invoices.filter(inv => {
+    const matchesSearch = inv.customers.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                         inv.description.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesStatus = statusFilter === 'all' || inv.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'paid':
+        return <span className="bg-emerald-50 text-emerald-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><CheckCircle2 size={12} /> Pago</span>;
+      case 'pending':
+        return <span className="bg-amber-50 text-amber-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><Clock size={12} /> Pendente</span>;
+      default:
+        return <span className="bg-slate-50 text-slate-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit">{status}</span>;
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-800">Cobranças</h2>
+          <p className="text-slate-500 text-sm">Gerencie faturas e pagamentos.</p>
+        </div>
+        <button 
+          onClick={() => setIsModalOpen(true)}
+          className="bg-indigo-600 text-white px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
+        >
+          <Plus size={20} />
+          Nova Cobrança
+        </button>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center gap-4">
+          <div className="relative flex-1 min-w-[300px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+            <input 
+              type="text" 
+              placeholder="Buscar por cliente ou descrição..." 
+              className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <Filter size={18} className="text-slate-400" />
+            <select 
+              className="bg-white border border-slate-200 rounded-xl text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="all">Todos Status</option>
+              <option value="pending">Pendentes</option>
+              <option value="paid">Pagos</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider">
+                <th className="px-6 py-4">Cliente / Descrição</th>
+                <th className="px-6 py-4">Valor</th>
+                <th className="px-6 py-4">Vencimento</th>
+                <th className="px-6 py-4">Status</th>
+                <th className="px-6 py-4 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-400">Carregando...</td></tr>
+              ) : filteredInvoices.length === 0 ? (
+                <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-400">Nenhuma cobrança encontrada.</td></tr>
+              ) : filteredInvoices.map((inv) => (
+                <tr key={inv.id} className="hover:bg-slate-50/50 transition-all group">
+                  <td className="px-6 py-4">
+                    <div className="flex flex-col">
+                      <span className="font-medium text-slate-800">{inv.customers.name}</span>
+                      <span className="text-xs text-slate-500">{inv.description}</span>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    <span className="font-semibold text-slate-700">
+                      {Number(inv.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-2 text-sm text-slate-600">
+                      <Calendar size={14} className="text-slate-400" />
+                      {new Date(inv.due_date + 'T12:00:00Z').toLocaleDateString('pt-BR')}
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    {getStatusBadge(inv.status)}
+                  </td>
+                  <td className="px-6 py-4 text-right">
+                    <div className="flex items-center justify-end gap-2">
+                      {inv.status === 'pending' && (
+                        <button 
+                          onClick={() => {
+                            setSelectedInvoice(inv);
+                            setIsConfirmModalOpen(true);
+                          }}
+                          className="bg-emerald-600 text-white text-xs px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-100"
+                        >
+                          Confirmar Pagamento
+                        </button>
+                      )}
+                      <button 
+                        onClick={() => handleDeleteInvoice(inv.id)}
+                        className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
+                      >
+                        <Trash2 size={18} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal Nova Cobrança */}
+      {isModalOpen && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
+          >
+            <div className="p-6 border-b border-slate-100">
+              <h3 className="text-xl font-bold text-slate-800">Nova Cobrança</h3>
+              <p className="text-slate-500 text-sm">Crie uma nova fatura para um cliente.</p>
+            </div>
+            <form onSubmit={handleAddInvoice} className="p-6 space-y-4">
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Cliente</label>
+                <select 
+                  required
+                  className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                  value={newInvoice.customer_id}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, customer_id: e.target.value })}
+                >
+                  <option value="">Selecione um cliente</option>
+                  {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Descrição</label>
+                <input 
+                  type="text" 
+                  required
+                  className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                  placeholder="Ex: Mensalidade Março"
+                  value={newInvoice.description}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, description: e.target.value })}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-slate-700">Valor (R$)</label>
+                  <input 
+                    type="text" 
+                    required
+                    className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    placeholder="0,00"
+                    value={newInvoice.amount}
+                    onChange={(e) => setNewInvoice({ ...newInvoice, amount: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-slate-700">Vencimento</label>
+                  <input 
+                    type="date" 
+                    required
+                    className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    value={newInvoice.due_date}
+                    onChange={(e) => setNewInvoice({ ...newInvoice, due_date: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-3 pt-4">
+                <button 
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  type="submit"
+                  className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
+                >
+                  Criar Cobrança
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </div>
+      )}
+
+      {/* Popup Confirmação de Pagamento */}
+      <AnimatePresence>
+        {isConfirmModalOpen && (
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden"
+            >
+              <div className="p-8 text-center space-y-4">
+                <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-2">
+                  <DollarSign size={32} />
+                </div>
+                <h3 className="text-xl font-bold text-slate-800">Confirmar Pagamento?</h3>
+                <p className="text-slate-500 text-sm">
+                  Tem certeza que deseja confirmar o pagamento desta cobrança? Uma mensagem de agradecimento será enviada automaticamente via WhatsApp.
+                </p>
+                <div className="bg-slate-50 p-4 rounded-xl text-left space-y-1">
+                  <p className="text-xs text-slate-400 uppercase font-semibold">Detalhes</p>
+                  <p className="text-sm font-medium text-slate-700">{selectedInvoice?.customers.name}</p>
+                  <p className="text-sm text-slate-600">{selectedInvoice?.description}</p>
+                  <p className="text-lg font-bold text-indigo-600">
+                    {Number(selectedInvoice?.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                  </p>
+                </div>
+              </div>
+              <div className="p-6 bg-slate-50 flex items-center gap-3">
+                <button 
+                  disabled={isProcessing}
+                  onClick={() => setIsConfirmModalOpen(false)}
+                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-medium hover:bg-white transition-all disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  disabled={isProcessing}
+                  onClick={handleConfirmPayment}
+                  className="flex-1 px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-medium hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-100 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isProcessing ? 'Processando...' : 'Sim, Confirmar'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

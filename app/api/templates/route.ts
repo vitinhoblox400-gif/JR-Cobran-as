@@ -1,16 +1,28 @@
-import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 
-export async function GET() {
-  const { data, error } = await supabaseAdmin.from('message_templates').select('*');
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
-}
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+);
 
-export async function PATCH(request: Request) {
-  const body = await request.json();
-  const { id, ...updates } = body;
-  const { data, error } = await supabaseAdmin.from('message_templates').update(updates).eq('id', id).select();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data[0]);
+export async function PATCH(req: NextRequest) {
+  try {
+    const { id, text } = await req.json();
+
+    if (!id || text === undefined) {
+      return NextResponse.json({ error: 'ID and text are required' }, { status: 400 });
+    }
+
+    const { error } = await supabase
+      .from('message_templates')
+      .update({ text, updated_at: new Date().toISOString() })
+      .eq('id', id);
+
+    if (error) throw error;
+
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
 }
