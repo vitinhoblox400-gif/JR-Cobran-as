@@ -25,8 +25,10 @@ export async function GET() {
 
   try {
     // Check connection status
+    console.log(`[WhatsApp Instance] Checking status for ${INSTANCE} at ${baseUrl}`);
     const response = await axios.get(`${baseUrl}/instance/connectionState/${INSTANCE}`, { headers });
     const state = response.data.instance.state;
+    console.log(`[WhatsApp Instance] State: ${state}`);
 
     // Update database
     await supabase.from('whatsapp_instances').upsert({
@@ -49,17 +51,20 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    console.log(`[WhatsApp Instance] Action: ${action} for ${INSTANCE}`);
     if (action === 'create') {
       const response = await axios.post(`${baseUrl}/instance/create`, {
         instanceName: INSTANCE,
         token: API_KEY,
         qrcode: true,
       }, { headers });
+      console.log(`[WhatsApp Instance] Create response:`, response.data);
       return NextResponse.json(response.data);
     }
 
     if (action === 'connect') {
       const response = await axios.get(`${baseUrl}/instance/connect/${INSTANCE}`, { headers });
+      console.log(`[WhatsApp Instance] Connect response:`, response.data);
       return NextResponse.json(response.data);
     }
 

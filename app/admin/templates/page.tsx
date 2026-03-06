@@ -43,9 +43,31 @@ export default function TemplatesPage() {
 
   const fetchTemplates = async () => {
     setLoading(true);
-    const { data } = await supabase.from('message_templates').select('*').order('key');
-    setTemplates(data || []);
-    setLoading(false);
+    try {
+      const { data, error } = await supabase.from('message_templates').select('*').order('key');
+      
+      if (error) {
+        console.error('[Templates] Fetch error:', error);
+        showToast('Erro ao carregar templates', 'error');
+        return;
+      }
+
+      if (data) {
+        setTemplates(data);
+        const keys = data.map(t => t.key);
+        const hasNewTemplates = keys.includes('before_due_2d');
+        
+        if (!hasNewTemplates && data.length > 0) {
+          showToast('Alguns templates padrão estão faltando. Clique em "Inicializar Padrões".', 'error');
+        } else if (data.length === 0) {
+          showToast('Nenhum template encontrado. Clique em "Inicializar Padrões".', 'error');
+        }
+      }
+    } catch (err) {
+      console.error('[Templates] Unexpected error:', err);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleUpdateTemplate = async (id: string, text: string) => {
@@ -105,7 +127,7 @@ export default function TemplatesPage() {
     setRunningCron(true);
     setCronResult(null);
     try {
-      const res = await fetch(`/api/cron/run-messages?secret=${process.env.NEXT_PUBLIC_CRON_SECRET || 'dev_secret'}`);
+      const res = await fetch('/api/cron/run-messages');
       const data = await res.json();
       setCronResult(data);
       if (res.ok) {
@@ -120,11 +142,63 @@ export default function TemplatesPage() {
     }
   };
 
+  const handleInitializeTemplates = async () => {
+    if (!confirm('Deseja inicializar os templates padrão? Isso não apagará os existentes, apenas adicionará os novos ou atualizará os básicos.')) return;
+    setLoading(true);
+    try {
+      console.log('[Templates] Initializing via API...');
+      const res = await fetch('/api/admin/seed-templates', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        showToast(`Templates inicializados! (${data.created} criados, ${data.updated} atualizados)`);
+        fetchTemplates();
+      } else {
+        console.warn('[Templates] API seeding failed, trying client-side fallback...');
+        const DEFAULT_TEMPLATES = [
+          { key: 'before_due_2d', text: 'Olá {{nome}}, sua fatura de {{descricao}} no valor de {{valor}} vence em 2 dias ({{data_vencimento}}). Evite multas pagando em dia!' },
+          { key: 'before_due_1d', text: 'Olá {{nome}}, lembrete: sua fatura de {{descricao}} vence amanhã, dia {{data_vencimento}}. Valor: {{valor}}.' },
+          { key: 'due_today', text: 'Olá {{nome}}, sua fatura de {{descricao}} vence HOJE ({{data_vencimento}}). Valor: {{valor}}. Já realizou o pagamento?' },
+          { key: 'after_due_1d', text: 'Olá {{nome}}, notamos que sua fatura de {{descricao}} ({{valor}}) venceu ontem. Caso já tenha pago, desconsidere.' },
+          { key: 'after_due_3d', text: 'Olá {{nome}}, sua fatura de {{descricao}} está atrasada há 3 dias. Por favor, regularize seu débito de {{valor}} para evitar suspensão dos serviços.' },
+          { key: 'after_due_7d', text: 'ATENÇÃO {{nome}}: Sua fatura de {{descricao}} está com 7 dias de atraso. Entre em contato urgente para negociar seu débito de {{valor}}.' },
+          { key: 'paid_confirmation', text: 'Obrigado {{nome}}! Confirmamos o recebimento do seu pagamento referente a {{descricao}} no valor de {{valor}}. Tenha um ótimo dia!' },
+        ];
+
+        let successCount = 0;
+        for (const t of DEFAULT_TEMPLATES) {
+          const { error } = await supabase.from('message_templates').upsert({
+            key: t.key,
+            text: t.text,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'key' });
+          if (!error) successCount++;
+          else console.error(`[Templates] Fallback error for ${t.key}:`, error);
+        }
+        
+        if (successCount > 0) {
+          showToast(`Templates inicializados (${successCount}/${DEFAULT_TEMPLATES.length})!`);
+          fetchTemplates();
+        } else {
+          showToast('Erro ao inicializar templates. Verifique as permissões do banco.', 'error');
+        }
+      }
+    } catch (err) {
+      console.error('[Templates] Initialization error:', err);
+      showToast('Erro de conexão', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const getTemplateTitle = (key: string) => {
     switch (key) {
-      case 'before_due': return 'Lembrete Pré-Vencimento (2 dias antes)';
-      case 'after_due': return 'Cobrança Pós-Vencimento (2 dias depois)';
-      case 'paid_confirmation': return 'Confirmação de Pagamento';
+      case 'before_due_2d': return 'Lembrete: 2 Dias Antes do Vencimento';
+      case 'before_due_1d': return 'Lembrete: 1 Dia Antes do Vencimento';
+      case 'due_today': return 'Aviso: Vencimento Hoje';
+      case 'after_due_1d': return 'Cobrança: 1 Dia de Atraso';
+      case 'after_due_3d': return 'Cobrança: 3 Dias de Atraso';
+      case 'after_due_7d': return 'Cobrança: 7 Dias de Atraso';
+      case 'paid_confirmation': return 'Confirmação: Pagamento Recebido';
       default: return key;
     }
   };
@@ -136,14 +210,23 @@ export default function TemplatesPage() {
           <h2 className="text-2xl font-bold text-slate-800">Templates de Mensagem</h2>
           <p className="text-slate-500 text-sm">Personalize as mensagens automáticas do sistema.</p>
         </div>
-        <button 
-          onClick={handleRunCron}
-          disabled={runningCron}
-          className="bg-slate-900 text-white px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-slate-800 transition-all shadow-sm disabled:opacity-50"
-        >
-          {runningCron ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} />}
-          Rodar Cron Manualmente
-        </button>
+        <div className="flex items-center gap-3">
+          <button 
+            onClick={handleInitializeTemplates}
+            disabled={loading}
+            className="text-slate-500 hover:text-indigo-600 px-4 py-2 rounded-xl text-sm font-medium transition-all"
+          >
+            Inicializar Padrões
+          </button>
+          <button 
+            onClick={handleRunCron}
+            disabled={runningCron}
+            className="bg-slate-900 text-white px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-slate-800 transition-all shadow-sm disabled:opacity-50"
+          >
+            {runningCron ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} />}
+            Rodar Cron Manualmente
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

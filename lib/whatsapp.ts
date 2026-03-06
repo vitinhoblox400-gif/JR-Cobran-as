@@ -35,13 +35,19 @@ export function replaceVariables(text: string, variables: Record<string, string>
  */
 export async function sendWhatsAppMessage(phone: string, message: string) {
   if (!API_URL || !API_KEY || !INSTANCE) {
-    console.warn('[Evolution API] Missing credentials.');
-    return { status: 'FAILED', error: 'Credentials missing', response: null };
+    const missing = [];
+    if (!API_URL) missing.push('EVOLUTION_API_URL');
+    if (!API_KEY) missing.push('EVOLUTION_API_KEY');
+    if (!INSTANCE) missing.push('EVOLUTION_INSTANCE');
+    console.warn(`[WhatsApp] Missing credentials: ${missing.join(', ')}`);
+    return { status: 'FAILED', error: `Configuração incompleta: faltam ${missing.join(', ')}`, response: null };
   }
 
   const baseUrl = API_URL.trim().replace(/\/+$/, '');
   const instanceName = INSTANCE.trim();
   const cleanNumber = formatPhone(phone);
+
+  console.log(`[WhatsApp] Sending to ${cleanNumber} via ${baseUrl}/message/sendText/${instanceName}`);
 
   try {
     const url = `${baseUrl}/message/sendText/${instanceName}`;
@@ -58,10 +64,11 @@ export async function sendWhatsAppMessage(phone: string, message: string) {
         },
       }
     );
+    console.log(`[WhatsApp] Success:`, response.data);
     return { status: 'SENT', response: response.data };
   } catch (error: any) {
     const errorData = error.response?.data || error.message;
-    console.error('[Evolution API] Error sending message:', errorData);
+    console.error('[WhatsApp] Error:', errorData);
     return { status: 'FAILED', error: typeof errorData === 'string' ? errorData : JSON.stringify(errorData), response: errorData };
   }
 }

@@ -14,7 +14,10 @@ import {
   Calendar,
   DollarSign,
   User,
-  Trash2
+  Trash2,
+  Send,
+  ArrowLeft,
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -27,6 +30,9 @@ export default function InvoicesPage() {
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
+  const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
+  const [editingMessage, setEditingMessage] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
@@ -94,6 +100,73 @@ export default function InvoicesPage() {
     }
   }
 
+  async function prepareManualSend(templateKey: string) {
+    if (!selectedInvoice) return;
+    setIsProcessing(true);
+    try {
+      const { data: template, error } = await supabase
+        .from('message_templates')
+        .select('*')
+        .eq('key', templateKey)
+        .single();
+
+      if (error || !template) {
+        alert('Template não encontrado. Por favor, inicialize os padrões na página de Templates.');
+        return;
+      }
+
+      const variables = {
+        nome: selectedInvoice.customers.name,
+        descricao: selectedInvoice.description,
+        valor: selectedInvoice.amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+        data_vencimento: new Date(selectedInvoice.due_date + 'T12:00:00Z').toLocaleDateString('pt-BR'),
+      };
+
+      let text = template.text;
+      Object.entries(variables).forEach(([key, value]) => {
+        text = text.replace(new RegExp(`{{${key}}}`, 'g'), value);
+      });
+
+      setEditingMessage(text);
+      setSelectedTemplate(templateKey);
+    } catch (err) {
+      alert('Erro ao carregar template.');
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  async function handleManualSend() {
+    if (!selectedInvoice || !editingMessage) return;
+    if (!confirm('Deseja enviar esta mensagem agora para o cliente?')) return;
+    setIsProcessing(true);
+    try {
+      const res = await fetch('/api/invoices/send-manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          invoiceId: selectedInvoice.id,
+          templateKey: selectedTemplate,
+          customMessage: editingMessage
+        }),
+      });
+      
+      if (res.ok) {
+        alert('Mensagem enviada com sucesso!');
+        setIsSendModalOpen(false);
+        setSelectedTemplate(null);
+        setEditingMessage('');
+      } else {
+        const data = await res.json();
+        alert(data.error || 'Erro ao enviar mensagem.');
+      }
+    } catch (error) {
+      alert('Erro de conexão.');
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
   async function handleDeleteInvoice(id: string) {
     if (confirm('Excluir esta cobrança?')) {
       await supabase.from('invoices').delete().eq('id', id);
@@ -108,15 +181,22 @@ export default function InvoicesPage() {
     return matchesSearch && matchesStatus;
   });
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'paid':
-        return <span className="bg-emerald-50 text-emerald-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><CheckCircle2 size={12} /> Pago</span>;
-      case 'pending':
-        return <span className="bg-amber-50 text-amber-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><Clock size={12} /> Pendente</span>;
-      default:
-        return <span className="bg-slate-50 text-slate-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit">{status}</span>;
+  const getStatusBadge = (status: string, dueDate?: string) => {
+    if (status === 'paid') {
+      return <span className="bg-emerald-50 text-emerald-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><CheckCircle2 size={12} /> Pago</span>;
     }
+    
+    const isOverdue = dueDate && new Date(dueDate + 'T23:59:59') < new Date();
+    
+    if (status === 'pending' && isOverdue) {
+      return <span className="bg-rose-50 text-rose-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><AlertCircle size={12} /> Atrasado</span>;
+    }
+
+    if (status === 'pending') {
+      return <span className="bg-amber-50 text-amber-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><Clock size={12} /> Pendente</span>;
+    }
+
+    return <span className="bg-slate-50 text-slate-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit">{status}</span>;
   };
 
   return (
@@ -197,20 +277,32 @@ export default function InvoicesPage() {
                     </div>
                   </td>
                   <td className="px-6 py-4">
-                    {getStatusBadge(inv.status)}
+                    {getStatusBadge(inv.status, inv.due_date)}
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
                       {inv.status === 'pending' && (
-                        <button 
-                          onClick={() => {
-                            setSelectedInvoice(inv);
-                            setIsConfirmModalOpen(true);
-                          }}
-                          className="bg-emerald-600 text-white text-xs px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-100"
-                        >
-                          Confirmar Pagamento
-                        </button>
+                        <>
+                          <button 
+                            onClick={() => {
+                              setSelectedInvoice(inv);
+                              setIsSendModalOpen(true);
+                            }}
+                            className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                            title="Enviar Cobrança Manual"
+                          >
+                            <Send size={18} />
+                          </button>
+                          <button 
+                            onClick={() => {
+                              setSelectedInvoice(inv);
+                              setIsConfirmModalOpen(true);
+                            }}
+                            className="bg-emerald-600 text-white text-xs px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-100"
+                          >
+                            Confirmar Pagamento
+                          </button>
+                        </>
                       )}
                       <button 
                         onClick={() => handleDeleteInvoice(inv.id)}
@@ -348,6 +440,106 @@ export default function InvoicesPage() {
                 >
                   {isProcessing ? 'Processando...' : 'Sim, Confirmar'}
                 </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Popup Enviar Cobrança Manual */}
+      <AnimatePresence>
+        {isSendModalOpen && (
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden"
+            >
+              <div className="p-8 text-center space-y-4">
+                <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-2">
+                  <Send size={32} />
+                </div>
+                <h3 className="text-xl font-bold text-slate-800">Enviar Cobrança Manual</h3>
+                <div className="bg-slate-50 p-3 rounded-xl inline-block">
+                  <p className="text-xs font-bold text-slate-500 uppercase">Cliente</p>
+                  <p className="text-sm font-bold text-indigo-600">{selectedInvoice?.customers?.name}</p>
+                </div>
+                <p className="text-slate-500 text-sm">
+                  Escolha qual template de mensagem deseja enviar ou edite o texto antes de disparar.
+                </p>
+              </div>
+              <div className="p-6 bg-slate-50 space-y-4 max-h-[500px] overflow-y-auto">
+                {!selectedTemplate ? (
+                  <div className="space-y-3">
+                    {[
+                      { key: 'before_due_2d', label: 'Lembrete: 2 Dias Antes' },
+                      { key: 'before_due_1d', label: 'Lembrete: 1 Dia Antes' },
+                      { key: 'due_today', label: 'Aviso: Vencimento Hoje' },
+                      { key: 'after_due_1d', label: 'Cobrança: 1 Dia de Atraso' },
+                      { key: 'after_due_3d', label: 'Cobrança: 3 Dias de Atraso' },
+                      { key: 'after_due_7d', label: 'Cobrança: 7 Dias de Atraso' },
+                      { key: 'paid_confirmation', label: 'Confirmação: Pagamento' },
+                    ].map((item) => (
+                      <button 
+                        key={item.key}
+                        disabled={isProcessing}
+                        onClick={() => {
+                          console.log(`[Manual Send UI] Template button clicked: ${item.key}`);
+                          prepareManualSend(item.key);
+                        }}
+                        className="w-full px-4 py-3 bg-white border border-slate-200 text-slate-700 rounded-xl text-sm font-bold hover:bg-indigo-50 hover:border-indigo-200 transition-all flex items-center justify-between group"
+                      >
+                        {item.label}
+                        <Send size={16} className="text-slate-300 group-hover:text-indigo-600" />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <button 
+                        onClick={() => {
+                          setSelectedTemplate(null);
+                          setEditingMessage('');
+                        }}
+                        className="flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-600 transition-all"
+                      >
+                        <ArrowLeft size={14} />
+                        Voltar
+                      </button>
+                      <span className="text-xs font-bold text-slate-400 uppercase">Editar Mensagem</span>
+                    </div>
+                    <textarea 
+                      value={editingMessage}
+                      onChange={(e) => setEditingMessage(e.target.value)}
+                      rows={8}
+                      className="w-full p-4 bg-white border border-slate-200 rounded-xl text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all resize-none"
+                    />
+                    <button 
+                      disabled={isProcessing}
+                      onClick={handleManualSend}
+                      className="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all disabled:opacity-50"
+                    >
+                      {isProcessing ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+                      Enviar Agora
+                    </button>
+                  </div>
+                )}
+                
+                <div className="pt-2">
+                  <button 
+                    disabled={isProcessing}
+                    onClick={() => {
+                      setIsSendModalOpen(false);
+                      setSelectedTemplate(null);
+                      setEditingMessage('');
+                    }}
+                    className="w-full px-4 py-2 text-slate-500 text-sm font-medium hover:text-slate-800 transition-all"
+                  >
+                    Cancelar
+                  </button>
+                </div>
               </div>
             </motion.div>
           </div>

@@ -1,0 +1,89 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+import { sendWhatsAppMessage, replaceVariables } from '@/lib/whatsapp';
+import { format } from 'date-fns';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+);
+
+export async function POST(req: NextRequest) {
+  try {
+    const { invoiceId, templateKey, customMessage } = await req.json();
+
+    if (!invoiceId) {
+      return NextResponse.json({ error: 'Invoice ID is required' }, { status: 400 });
+    }
+
+    // 1. Fetch invoice and customer
+    console.log(`[Manual Send] Fetching invoice ${invoiceId}`);
+    const { data: invoice, error: invError } = await supabase
+      .from('invoices')
+      .select('*, customers(*)')
+      .eq('id', invoiceId)
+      .single();
+
+    if (invError || !invoice) {
+      console.error(`[Manual Send] Invoice not found: ${invError?.message}`);
+      return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+    }
+
+    let message = customMessage;
+
+    // If no custom message provided, use template
+    if (!message) {
+      if (!templateKey) {
+        return NextResponse.json({ error: 'Template key or custom message is required' }, { status: 400 });
+      }
+
+      console.log(`[Manual Send] Fetching template ${templateKey}`);
+      const { data: template, error: tempError } = await supabase
+        .from('message_templates')
+        .select('*')
+        .eq('key', templateKey)
+        .single();
+
+      if (tempError || !template) {
+        console.error(`[Manual Send] Template not found: ${templateKey}`);
+        return NextResponse.json({ error: `Template '${templateKey}' not found. Please initialize templates.` }, { status: 404 });
+      }
+
+      const variables = {
+        nome: invoice.customers.name,
+        descricao: invoice.description,
+        valor: invoice.amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+        data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
+      };
+
+      message = replaceVariables(template.text, variables);
+    }
+
+    console.log(`[Manual Send] Sending message to ${invoice.customers.phone}: ${message.substring(0, 50)}...`);
+
+    // 4. Send message
+    const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message);
+    console.log(`[Manual Send] Send result: ${sendResult.status}`, sendResult.error || '');
+
+    // 5. Log result
+    await supabase.from('message_logs').insert({
+      invoice_id: invoice.id,
+      customer_id: invoice.customer_id,
+      kind: templateKey || 'manual_custom',
+      phone: invoice.customers.phone,
+      message,
+      status: sendResult.status,
+      error: sendResult.error || null,
+      response: sendResult.response,
+    });
+
+    if (sendResult.status === 'SENT') {
+      return NextResponse.json({ success: true });
+    } else {
+      return NextResponse.json({ error: sendResult.error }, { status: 500 });
+    }
+  } catch (error: any) {
+    console.error('[Manual Send Error]:', error);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}

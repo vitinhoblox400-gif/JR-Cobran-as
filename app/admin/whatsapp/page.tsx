@@ -76,12 +76,12 @@ export default function WhatsAppPage() {
 
   useEffect(() => {
     fetchStatus();
-    // Poll status every 10 seconds if waiting for connection
+    // Poll status every 5 seconds if waiting for connection
     const interval = setInterval(() => {
       if (status?.instance?.state !== 'open') {
         fetchStatus();
       }
-    }, 10000);
+    }, 5000);
     return () => clearInterval(interval);
   }, [status?.instance?.state, fetchStatus]);
 
@@ -134,6 +134,12 @@ export default function WhatsAppPage() {
                 <div>
                   <h3 className="font-bold text-slate-800">Status da Instância</h3>
                   <p className="text-sm text-slate-500">Instância: <span className="font-mono font-bold text-indigo-600">{process.env.NEXT_PUBLIC_EVOLUTION_INSTANCE || 'default'}</span></p>
+                  {process.env.NEXT_PUBLIC_EVOLUTION_API_URL?.includes('localhost') && (
+                    <p className="text-[10px] text-amber-600 font-bold mt-1 flex items-center gap-1">
+                      <AlertCircle size={10} />
+                      Atenção: API em localhost pode não ser acessível pelo servidor.
+                    </p>
+                  )}
                 </div>
               </div>
               <div className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold ${isConnected ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>

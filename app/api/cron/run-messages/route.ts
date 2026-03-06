@@ -13,18 +13,20 @@ const TIMEZONE = 'America/Sao_Paulo';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const secret = searchParams.get('secret') || req.headers.get('x-cron-secret');
-
-  if (secret !== process.env.CRON_SECRET) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
+  
   const now = toZonedTime(new Date(), TIMEZONE);
   const todayStr = format(now, 'yyyy-MM-dd');
 
-  // Dates for triggers
-  const beforeDueTarget = format(addDays(now, 2), 'yyyy-MM-dd'); // Invoices due in 2 days
-  const afterDueTarget = format(subDays(now, 2), 'yyyy-MM-dd');  // Invoices due 2 days ago
+  // Define triggers: [days_offset, template_key]
+  // negative = after due (overdue), positive = before due
+  const triggers: [number, string][] = [
+    [2, 'before_due_2d'],
+    [1, 'before_due_1d'],
+    [0, 'due_today'],
+    [-1, 'after_due_1d'],
+    [-3, 'after_due_3d'],
+    [-7, 'after_due_7d'],
+  ];
 
   const results = {
     analyzed: 0,
@@ -39,71 +41,69 @@ export async function GET(req: NextRequest) {
     const { data: templates } = await supabase.from('message_templates').select('*');
     const templateMap = (templates || []).reduce((acc, t) => ({ ...acc, [t.key]: t.text }), {} as Record<string, string>);
 
-    // 2. Fetch relevant invoices
-    // We need invoices where due_date is beforeDueTarget OR afterDueTarget
-    const { data: invoices, error: invError } = await supabase
-      .from('invoices')
-      .select('*, customers(*)')
-      .or(`due_date.eq.${beforeDueTarget},due_date.eq.${afterDueTarget}`)
-      .eq('status', 'pending');
-
-    if (invError) throw invError;
-
-    results.analyzed = invoices?.length || 0;
-
-    for (const invoice of (invoices || [])) {
-      const kind = invoice.due_date === beforeDueTarget ? 'before_due' : 'after_due';
+    for (const [offset, kind] of triggers) {
+      const targetDate = format(addDays(now, offset), 'yyyy-MM-dd');
       const templateText = templateMap[kind];
 
-      if (!templateText) {
-        results.ignored++;
-        continue;
-      }
+      if (!templateText) continue;
 
-      // 3. Idempotency check: Has this kind been sent for this invoice today?
-      const { data: existingLog } = await supabase
-        .from('message_logs')
-        .select('id')
-        .eq('invoice_id', invoice.id)
-        .eq('kind', kind)
-        .gte('created_at', todayStr + 'T00:00:00Z')
-        .limit(1)
-        .single();
+      // 2. Fetch relevant invoices for this specific trigger
+      const { data: invoices, error: invError } = await supabase
+        .from('invoices')
+        .select('*, customers(*)')
+        .eq('due_date', targetDate)
+        .eq('status', 'pending');
 
-      if (existingLog) {
-        results.ignored++;
-        continue;
-      }
+      if (invError) continue;
 
-      // 4. Prepare message
-      const variables = {
-        nome: invoice.customers.name,
-        descricao: invoice.description,
-        valor: invoice.amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-        data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
-      };
+      results.analyzed += invoices?.length || 0;
 
-      const message = replaceVariables(templateText, variables);
+      for (const invoice of (invoices || [])) {
+        // 3. Idempotency check: Has this kind been sent for this invoice today?
+        const { data: existingLog } = await supabase
+          .from('message_logs')
+          .select('id')
+          .eq('invoice_id', invoice.id)
+          .eq('kind', kind)
+          .gte('created_at', todayStr + 'T00:00:00Z')
+          .limit(1)
+          .single();
 
-      // 5. Send message
-      const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message);
+        if (existingLog) {
+          results.ignored++;
+          continue;
+        }
 
-      // 6. Log result
-      await supabase.from('message_logs').insert({
-        invoice_id: invoice.id,
-        customer_id: invoice.customer_id,
-        kind,
-        phone: invoice.customers.phone,
-        message,
-        status: sendResult.status,
-        error: sendResult.error || null,
-        response: sendResult.response,
-      });
+        // 4. Prepare message
+        const variables = {
+          nome: invoice.customers.name,
+          descricao: invoice.description,
+          valor: invoice.amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+          data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
+        };
 
-      if (sendResult.status === 'SENT') {
-        results.sent++;
-      } else {
-        results.errors++;
+        const message = replaceVariables(templateText, variables);
+
+        // 5. Send message
+        const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message);
+
+        // 6. Log result
+        await supabase.from('message_logs').insert({
+          invoice_id: invoice.id,
+          customer_id: invoice.customer_id,
+          kind,
+          phone: invoice.customers.phone,
+          message,
+          status: sendResult.status,
+          error: sendResult.error || null,
+          response: sendResult.response,
+        });
+
+        if (sendResult.status === 'SENT') {
+          results.sent++;
+        } else {
+          results.errors++;
+        }
       }
     }
 
