@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Save, 
   Send, 
@@ -31,17 +31,14 @@ export default function TemplatesPage() {
   const [runningCron, setRunningCron] = useState(false);
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' } | null>(null);
   const [cronResult, setCronResult] = useState<any>(null);
+  const [isInitModalOpen, setIsInitModalOpen] = useState(false);
 
-  useEffect(() => {
-    fetchTemplates();
-  }, []);
-
-  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+  const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3000);
-  };
+  }, []);
 
-  const fetchTemplates = async () => {
+  const fetchTemplates = useCallback(async () => {
     setLoading(true);
     try {
       const { data, error } = await supabase.from('message_templates').select('*').order('key');
@@ -68,7 +65,11 @@ export default function TemplatesPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [showToast]);
+
+  useEffect(() => {
+    fetchTemplates();
+  }, [fetchTemplates]);
 
   const handleUpdateTemplate = async (id: string, text: string) => {
     setSaving(id);
@@ -143,7 +144,7 @@ export default function TemplatesPage() {
   };
 
   const handleInitializeTemplates = async () => {
-    if (!confirm('Deseja inicializar os templates padrão? Isso não apagará os existentes, apenas adicionará os novos ou atualizará os básicos.')) return;
+    setIsInitModalOpen(false);
     setLoading(true);
     try {
       console.log('[Templates] Initializing via API...');
@@ -212,7 +213,7 @@ export default function TemplatesPage() {
         </div>
         <div className="flex items-center gap-3">
           <button 
-            onClick={handleInitializeTemplates}
+            onClick={() => setIsInitModalOpen(true)}
             disabled={loading}
             className="text-slate-500 hover:text-indigo-600 px-4 py-2 rounded-xl text-sm font-medium transition-all"
           >
@@ -355,6 +356,52 @@ export default function TemplatesPage() {
           )}
         </div>
       </div>
+
+      {/* Modal de Inicialização */}
+      <AnimatePresence>
+        {isInitModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsInitModalOpen(false)}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden"
+            >
+              <div className="p-8 text-center space-y-4">
+                <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto">
+                  <AlertCircle size={32} />
+                </div>
+                <h3 className="text-xl font-bold text-slate-800">Inicializar Templates?</h3>
+                <p className="text-slate-500 text-sm leading-relaxed">
+                  Isso irá criar os templates padrão de cobrança e atraso. 
+                  Templates existentes não serão apagados, apenas atualizados se necessário.
+                </p>
+                <div className="flex flex-col gap-2 pt-4">
+                  <button 
+                    onClick={handleInitializeTemplates}
+                    className="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100"
+                  >
+                    Sim, Inicializar Agora
+                  </button>
+                  <button 
+                    onClick={() => setIsInitModalOpen(false)}
+                    className="w-full px-4 py-3 text-slate-500 text-sm font-medium hover:text-slate-800 transition-all"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Toast */}
       <AnimatePresence>

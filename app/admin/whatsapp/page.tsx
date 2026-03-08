@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Smartphone, 
   RefreshCw, 
@@ -17,73 +17,76 @@ import { motion, AnimatePresence } from 'motion/react';
 import Image from 'next/image';
 
 export default function WhatsAppPage() {
-  const [status, setStatus] = useState<any>(null);
+  const [status, setStatus] = useState<string>('loading'); // loading, connected, disconnected, qr_pending
   const [loading, setLoading] = useState(true);
   const [qrCode, setQrCode] = useState<string | null>(null);
-  const [isConnecting, setIsConnecting] = useState(false);
-  const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [instanceName, setInstanceName] = useState<string>(process.env.NEXT_PUBLIC_EVOLUTION_INSTANCE || 'whatsapp');
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
 
-  const handleConnect = React.useCallback(async () => {
-    setIsConnecting(true);
-    setError(null);
+  const fetchQrCode = useCallback(async () => {
     try {
-      const res = await fetch('/api/whatsapp/instance', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'connect' }),
-        headers: { 'Content-Type': 'application/json' }
-      });
+      console.log('[WhatsApp Page] Fetching QR Code...');
+      const res = await fetch('/api/whatsapp/connect');
       const data = await res.json();
-      if (data.qrcode) {
-        setQrCode(data.qrcode.base64);
-      } else if (data.error) {
-        // Try to create if not exists
-        await fetch('/api/whatsapp/instance', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'create' }),
-          headers: { 'Content-Type': 'application/json' }
-        });
-        // Try connect again
-        const res2 = await fetch('/api/whatsapp/instance', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'connect' }),
-          headers: { 'Content-Type': 'application/json' }
-        });
-        const data2 = await res2.json();
-        if (data2.qrcode) setQrCode(data2.qrcode.base64);
+      
+      if (data.status === 'connected') {
+        setStatus('connected');
+        setQrCode(null);
+      } else if (data.qrcode) {
+        setQrCode(data.qrcode);
+        setStatus('qr_pending');
+      } else {
+        setStatus('disconnected');
       }
     } catch (err) {
-      setError('Erro ao tentar conectar.');
-    } finally {
-      setIsConnecting(false);
+      console.error('[WhatsApp Page] Error fetching QR Code:', err);
+      setError('Erro ao gerar QR Code.');
     }
   }, []);
 
-  const fetchStatus = React.useCallback(async () => {
+  const fetchStatus = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
+    setError(null);
     try {
-      const res = await fetch('/api/whatsapp/instance');
+      console.log('[WhatsApp Page] Fetching status...');
+      const res = await fetch('/api/whatsapp/status');
       const data = await res.json();
-      setStatus(data);
-      if (data.instance?.state !== 'open') {
-        handleConnect();
+      
+      if (data.status === 'connected') {
+        setStatus('connected');
+        setQrCode(null);
+      } else {
+        // If it was connected before, or if we don't have a QR code yet, fetch it
+        if (status === 'connected' || status === 'loading' || !qrCode) {
+          setStatus('disconnected');
+          fetchQrCode();
+        } else {
+          setStatus('qr_pending');
+        }
       }
     } catch (err) {
+      console.error('[WhatsApp Page] Error fetching status:', err);
       setError('Erro ao buscar status da instância.');
+      setStatus('error');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
-  }, [handleConnect]);
+  }, [status, qrCode, fetchQrCode]);
 
   useEffect(() => {
     fetchStatus();
-    // Poll status every 5 seconds if waiting for connection
+    
+    // Poll status every 10 seconds if not connected
     const interval = setInterval(() => {
-      if (status?.instance?.state !== 'open') {
-        fetchStatus();
+      if (status !== 'connected') {
+        fetchStatus(false);
       }
-    }, 5000);
+    }, 10000);
+    
     return () => clearInterval(interval);
-  }, [status?.instance?.state, fetchStatus]);
+  }, [status, fetchStatus]);
 
   async function handleDisconnect() {
     if (!confirm('Tem certeza que deseja desconectar o WhatsApp?')) return;
@@ -91,7 +94,7 @@ export default function WhatsAppPage() {
     try {
       const res = await fetch('/api/whatsapp/instance', { method: 'DELETE' });
       if (res.ok) {
-        setStatus(null);
+        setStatus('disconnected');
         setQrCode(null);
         fetchStatus();
       } else {
@@ -104,7 +107,7 @@ export default function WhatsAppPage() {
     }
   }
 
-  const isConnected = status?.instance?.state === 'open';
+  const isConnected = status === 'connected';
 
   return (
     <div className="space-y-8">
@@ -133,7 +136,7 @@ export default function WhatsAppPage() {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-800">Status da Instância</h3>
-                  <p className="text-sm text-slate-500">Instância: <span className="font-mono font-bold text-indigo-600">{process.env.NEXT_PUBLIC_EVOLUTION_INSTANCE || 'default'}</span></p>
+                  <p className="text-sm text-slate-500">Instância: <span className="font-mono font-bold text-indigo-600">{instanceName}</span></p>
                   {process.env.NEXT_PUBLIC_EVOLUTION_API_URL?.includes('localhost') && (
                     <p className="text-[10px] text-amber-600 font-bold mt-1 flex items-center gap-1">
                       <AlertCircle size={10} />
@@ -248,7 +251,7 @@ export default function WhatsAppPage() {
 
           {!isConnected && !qrCode && !loading && (
             <button 
-              onClick={handleConnect}
+              onClick={() => fetchQrCode()}
               className="bg-indigo-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100"
             >
               Gerar QR Code

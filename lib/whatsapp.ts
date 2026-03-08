@@ -4,6 +4,15 @@ const API_URL = process.env.EVOLUTION_API_URL;
 const API_KEY = process.env.EVOLUTION_API_KEY;
 const INSTANCE = process.env.EVOLUTION_INSTANCE;
 
+function normalizeUrl(url: string | undefined) {
+  if (!url) return '';
+  let normalized = url.trim().replace(/\/+$/, '');
+  if (!normalized.startsWith('http')) {
+    normalized = 'https://' + normalized;
+  }
+  return normalized;
+}
+
 /**
  * Formata o telefone para o padrão Evolution API (apenas dígitos)
  */
@@ -34,18 +43,23 @@ export function replaceVariables(text: string, variables: Record<string, string>
  * @param message Texto da mensagem
  */
 export async function sendWhatsAppMessage(phone: string, message: string) {
-  if (!API_URL || !API_KEY || !INSTANCE) {
+  const baseUrl = normalizeUrl(API_URL);
+  
+  if (!baseUrl || !API_KEY || !INSTANCE) {
     const missing = [];
-    if (!API_URL) missing.push('EVOLUTION_API_URL');
+    if (!baseUrl) missing.push('EVOLUTION_API_URL');
     if (!API_KEY) missing.push('EVOLUTION_API_KEY');
     if (!INSTANCE) missing.push('EVOLUTION_INSTANCE');
     console.warn(`[WhatsApp] Missing credentials: ${missing.join(', ')}`);
     return { status: 'FAILED', error: `Configuração incompleta: faltam ${missing.join(', ')}`, response: null };
   }
 
-  const baseUrl = API_URL.trim().replace(/\/+$/, '');
-  const instanceName = INSTANCE.trim();
+  const instanceName = INSTANCE.trim().replace(/\s+/g, '_');
   const cleanNumber = formatPhone(phone);
+
+  if (!message || message.trim() === '') {
+    return { status: 'FAILED', error: 'Mensagem vazia', response: null };
+  }
 
   console.log(`[WhatsApp] Sending to ${cleanNumber} via ${baseUrl}/message/sendText/${instanceName}`);
 
@@ -56,6 +70,15 @@ export async function sendWhatsAppMessage(phone: string, message: string) {
       {
         number: cleanNumber,
         text: message,
+        // Some versions of Evolution API prefer textMessage object
+        textMessage: {
+          text: message
+        },
+        options: {
+          delay: 1200,
+          presence: 'composing',
+          linkPreview: false
+        }
       },
       {
         headers: {

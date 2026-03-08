@@ -1,10 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+import { supabaseAdmin } from '@/lib/supabase';
 
 const DEFAULT_TEMPLATES = [
   { key: 'before_due_2d', text: 'Olá {{nome}}, sua fatura de {{descricao}} no valor de {{valor}} vence em 2 dias ({{data_vencimento}}). Evite multas pagando em dia!' },
@@ -23,7 +18,7 @@ export async function POST(req: NextRequest) {
 
     for (const template of DEFAULT_TEMPLATES) {
       console.log(`[Seed] Processing template: ${template.key}`);
-      const { data: existing, error: fetchError } = await supabase
+      const { data: existing, error: fetchError } = await supabaseAdmin
         .from('message_templates')
         .select('id')
         .eq('key', template.key)
@@ -36,7 +31,7 @@ export async function POST(req: NextRequest) {
 
       if (existing && existing.length > 0) {
         console.log(`[Seed] Updating existing template: ${template.key}`);
-        const { error: updateError } = await supabase
+        const { error: updateError } = await supabaseAdmin
           .from('message_templates')
           .update({
             text: template.text,
@@ -48,7 +43,7 @@ export async function POST(req: NextRequest) {
         else updated++;
       } else {
         console.log(`[Seed] Inserting new template: ${template.key}`);
-        const { error: insertError } = await supabase
+        const { error: insertError } = await supabaseAdmin
           .from('message_templates')
           .insert({
             key: template.key,
