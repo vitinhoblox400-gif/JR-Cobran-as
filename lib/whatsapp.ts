@@ -65,21 +65,18 @@ export async function sendWhatsAppMessage(phone: string, message: string) {
 
   try {
     const url = `${baseUrl}/message/sendText/${instanceName}`;
+    
+    // Payload simplificado para maior compatibilidade
+    const payload = {
+      number: cleanNumber,
+      text: message
+    };
+
+    console.log(`[WhatsApp] Payload:`, JSON.stringify(payload));
+
     const response = await axios.post(
       url,
-      {
-        number: cleanNumber,
-        text: message,
-        // Some versions of Evolution API prefer textMessage object
-        textMessage: {
-          text: message
-        },
-        options: {
-          delay: 1200,
-          presence: 'composing',
-          linkPreview: false
-        }
-      },
+      payload,
       {
         headers: {
           apikey: API_KEY,
@@ -91,7 +88,37 @@ export async function sendWhatsAppMessage(phone: string, message: string) {
     return { status: 'SENT', response: response.data };
   } catch (error: any) {
     const errorData = error.response?.data || error.message;
-    console.error('[WhatsApp] Error:', errorData);
+    console.error('[WhatsApp] Error Details:', JSON.stringify(errorData));
+    
+    // Se falhou com 400, tenta o formato alternativo (textMessage)
+    if (error.response?.status === 400) {
+      console.log('[WhatsApp] Attempting alternative payload format...');
+      try {
+        const altUrl = `${baseUrl}/message/sendText/${instanceName}`;
+        const altPayload = {
+          number: cleanNumber,
+          textMessage: {
+            text: message
+          }
+        };
+        const altResponse = await axios.post(
+          altUrl,
+          altPayload,
+          {
+            headers: {
+              apikey: API_KEY,
+              'Content-Type': 'application/json',
+            },
+          }
+        );
+        console.log(`[WhatsApp] Success (alt format):`, altResponse.data);
+        return { status: 'SENT', response: altResponse.data };
+      } catch (altError: any) {
+        const altErrorData = altError.response?.data || altError.message;
+        console.error('[WhatsApp] Alternative format also failed:', altErrorData);
+      }
+    }
+
     return { status: 'FAILED', error: typeof errorData === 'string' ? errorData : JSON.stringify(errorData), response: errorData };
   }
 }

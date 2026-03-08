@@ -93,9 +93,10 @@ export async function GET() {
     }
 
   } catch (error: any) {
-    console.error('Error in WhatsApp connect:', error.response?.data || error.message);
+    const errorData = error.response?.data || error.message;
+    console.error('Error in WhatsApp connect:', JSON.stringify(errorData));
     return NextResponse.json({ 
-      error: error.response?.data || error.message 
+      error: errorData 
     }, { status: 500 });
   }
 }
