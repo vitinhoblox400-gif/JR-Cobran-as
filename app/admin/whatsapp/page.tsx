@@ -117,7 +117,7 @@ export default function WhatsAppPage() {
           <p className="text-slate-500 text-sm">Conecte seu WhatsApp para enviar mensagens automáticas.</p>
         </div>
         <button 
-          onClick={fetchStatus}
+          onClick={() => fetchStatus()}
           disabled={loading}
           className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all disabled:opacity-50"
         >
