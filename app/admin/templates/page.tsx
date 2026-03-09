@@ -13,7 +13,7 @@ import {
   History
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/client';
 
 type Template = {
   id: string;
@@ -32,6 +32,7 @@ export default function TemplatesPage() {
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' } | null>(null);
   const [cronResult, setCronResult] = useState<any>(null);
   const [isInitModalOpen, setIsInitModalOpen] = useState(false);
+  const supabase = createClient();
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -51,21 +52,13 @@ export default function TemplatesPage() {
 
       if (data) {
         setTemplates(data);
-        const keys = data.map(t => t.key);
-        const hasNewTemplates = keys.includes('before_due_2d');
-        
-        if (!hasNewTemplates && data.length > 0) {
-          showToast('Alguns templates padrão estão faltando. Clique em "Inicializar Padrões".', 'error');
-        } else if (data.length === 0) {
-          showToast('Nenhum template encontrado. Clique em "Inicializar Padrões".', 'error');
-        }
       }
     } catch (err) {
       console.error('[Templates] Unexpected error:', err);
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, supabase]);
 
   useEffect(() => {
     fetchTemplates();
@@ -74,12 +67,12 @@ export default function TemplatesPage() {
   const handleUpdateTemplate = async (id: string, text: string) => {
     setSaving(id);
     try {
-      const res = await fetch('/api/templates', {
-        method: 'PATCH',
-        body: JSON.stringify({ id, text }),
-        headers: { 'Content-Type': 'application/json' }
-      });
-      if (res.ok) {
+      const { error } = await supabase
+        .from('message_templates')
+        .update({ text, updated_at: new Date().toISOString() })
+        .eq('id', id);
+
+      if (!error) {
         showToast('Template salvo com sucesso!');
         fetchTemplates();
       } else {
@@ -147,44 +140,41 @@ export default function TemplatesPage() {
     setIsInitModalOpen(false);
     setLoading(true);
     try {
-      console.log('[Templates] Initializing via API...');
-      const res = await fetch('/api/admin/seed-templates', { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        showToast(`Templates inicializados! (${data.created} criados, ${data.updated} atualizados)`);
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('account_id')
+        .eq('id', user.id)
+        .single();
+      
+      if (!profile) return;
+
+      const DEFAULT_TEMPLATES = [
+        { key: 'before_due', text: 'Olá {{nome}}, sua fatura de {{descricao}} no valor de {{valor}} vence em breve ({{data_vencimento}}). Evite multas pagando em dia!' },
+        { key: 'after_due', text: 'Olá {{nome}}, notamos que sua fatura de {{descricao}} ({{valor}}) venceu em {{data_vencimento}}. Caso já tenha pago, desconsidere.' },
+        { key: 'paid_confirmation', text: 'Obrigado {{nome}}! Confirmamos o recebimento do seu pagamento referente a {{descricao}} no valor de {{valor}}. Tenha um ótimo dia!' },
+      ];
+
+      let successCount = 0;
+      for (const t of DEFAULT_TEMPLATES) {
+        const { error } = await supabase.from('message_templates').upsert({
+          account_id: profile.account_id,
+          key: t.key,
+          text: t.text,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'account_id,key' });
+        if (!error) successCount++;
+      }
+      
+      if (successCount > 0) {
+        showToast(`Templates inicializados (${successCount}/${DEFAULT_TEMPLATES.length})!`);
         fetchTemplates();
       } else {
-        console.warn('[Templates] API seeding failed, trying client-side fallback...');
-        const DEFAULT_TEMPLATES = [
-          { key: 'before_due_2d', text: 'Olá {{nome}}, sua fatura de {{descricao}} no valor de {{valor}} vence em 2 dias ({{data_vencimento}}). Evite multas pagando em dia!' },
-          { key: 'before_due_1d', text: 'Olá {{nome}}, lembrete: sua fatura de {{descricao}} vence amanhã, dia {{data_vencimento}}. Valor: {{valor}}.' },
-          { key: 'due_today', text: 'Olá {{nome}}, sua fatura de {{descricao}} vence HOJE ({{data_vencimento}}). Valor: {{valor}}. Já realizou o pagamento?' },
-          { key: 'after_due_1d', text: 'Olá {{nome}}, notamos que sua fatura de {{descricao}} ({{valor}}) venceu ontem. Caso já tenha pago, desconsidere.' },
-          { key: 'after_due_3d', text: 'Olá {{nome}}, sua fatura de {{descricao}} está atrasada há 3 dias. Por favor, regularize seu débito de {{valor}} para evitar suspensão dos serviços.' },
-          { key: 'after_due_7d', text: 'ATENÇÃO {{nome}}: Sua fatura de {{descricao}} está com 7 dias de atraso. Entre em contato urgente para negociar seu débito de {{valor}}.' },
-          { key: 'paid_confirmation', text: 'Obrigado {{nome}}! Confirmamos o recebimento do seu pagamento referente a {{descricao}} no valor de {{valor}}. Tenha um ótimo dia!' },
-        ];
-
-        let successCount = 0;
-        for (const t of DEFAULT_TEMPLATES) {
-          const { error } = await supabase.from('message_templates').upsert({
-            key: t.key,
-            text: t.text,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'key' });
-          if (!error) successCount++;
-          else console.error(`[Templates] Fallback error for ${t.key}:`, error);
-        }
-        
-        if (successCount > 0) {
-          showToast(`Templates inicializados (${successCount}/${DEFAULT_TEMPLATES.length})!`);
-          fetchTemplates();
-        } else {
-          showToast('Erro ao inicializar templates. Verifique as permissões do banco.', 'error');
-        }
+        showToast('Erro ao inicializar templates.', 'error');
       }
     } catch (err) {
-      console.error('[Templates] Initialization error:', err);
       showToast('Erro de conexão', 'error');
     } finally {
       setLoading(false);
@@ -193,12 +183,8 @@ export default function TemplatesPage() {
 
   const getTemplateTitle = (key: string) => {
     switch (key) {
-      case 'before_due_2d': return 'Lembrete: 2 Dias Antes do Vencimento';
-      case 'before_due_1d': return 'Lembrete: 1 Dia Antes do Vencimento';
-      case 'due_today': return 'Aviso: Vencimento Hoje';
-      case 'after_due_1d': return 'Cobrança: 1 Dia de Atraso';
-      case 'after_due_3d': return 'Cobrança: 3 Dias de Atraso';
-      case 'after_due_7d': return 'Cobrança: 7 Dias de Atraso';
+      case 'before_due': return 'Lembrete: Antes do Vencimento';
+      case 'after_due': return 'Cobrança: Após Vencimento';
       case 'paid_confirmation': return 'Confirmação: Pagamento Recebido';
       default: return key;
     }

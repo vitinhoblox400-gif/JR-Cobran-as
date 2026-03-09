@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/client';
 import { 
   History, 
   Search, 
@@ -25,6 +25,7 @@ export default function LogsPage() {
   const [kindFilter, setKindFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [expandedLog, setExpandedLog] = useState<string | null>(null);
+  const supabase = createClient();
 
   const fetchLogs = React.useCallback(async () => {
     let query = supabase
@@ -38,7 +39,7 @@ export default function LogsPage() {
     const { data } = await query;
     setLogs(data || []);
     setLoading(false);
-  }, [kindFilter, statusFilter]);
+  }, [kindFilter, statusFilter, supabase]);
 
   useEffect(() => {
     const init = async () => {
@@ -50,8 +51,8 @@ export default function LogsPage() {
 
   const filteredLogs = logs.filter(log => 
     log.customers?.name?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    log.phone.includes(searchTerm) ||
-    log.message.toLowerCase().includes(searchTerm.toLowerCase())
+    log.phone?.includes(searchTerm) ||
+    log.message?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const getStatusBadge = (status: string) => {
