@@ -1,13 +1,16 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { supabase } from '@/lib/supabase';
 import { 
+  Users, 
   Plus, 
   Search, 
+  MoreVertical, 
   Edit2, 
   Trash2, 
   Phone,
+  User
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -17,8 +20,6 @@ export default function CustomersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: '', phone: '' });
-  const [accountId, setAccountId] = useState<string | null>(null);
-  const supabase = createClient();
 
   const fetchCustomers = React.useCallback(async () => {
     const { data } = await supabase
@@ -27,34 +28,19 @@ export default function CustomersPage() {
       .order('created_at', { ascending: false });
     setCustomers(data || []);
     setLoading(false);
-  }, [supabase]);
+  }, []);
 
   useEffect(() => {
     const init = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('account_id')
-          .eq('id', user.id)
-          .single();
-        if (profile) setAccountId(profile.account_id);
-      }
       setLoading(true);
       await fetchCustomers();
     };
     init();
-  }, [fetchCustomers, supabase]);
+  }, [fetchCustomers]);
 
   async function handleAddCustomer(e: React.FormEvent) {
     e.preventDefault();
-    if (!accountId) return;
-
-    const { error } = await supabase.from('customers').insert([{
-      ...newCustomer,
-      account_id: accountId
-    }]);
-
+    const { error } = await supabase.from('customers').insert([newCustomer]);
     if (!error) {
       setNewCustomer({ name: '', phone: '' });
       setIsModalOpen(false);

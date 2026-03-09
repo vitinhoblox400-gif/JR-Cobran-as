@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { supabase } from '@/lib/supabase';
 import { 
   FileText, 
   Plus, 
@@ -10,8 +10,10 @@ import {
   CheckCircle2, 
   Clock, 
   AlertCircle,
+  MoreVertical,
   Calendar,
   DollarSign,
+  User,
   Trash2,
   Send,
   ArrowLeft,
@@ -25,7 +27,6 @@ export default function InvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [accountId, setAccountId] = useState<string | null>(null);
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
@@ -42,8 +43,6 @@ export default function InvoicesPage() {
     due_date: '',
   });
 
-  const supabase = createClient();
-
   async function fetchData() {
     setLoading(true);
     const [
@@ -59,31 +58,15 @@ export default function InvoicesPage() {
   }
 
   useEffect(() => {
-    const init = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('account_id')
-          .eq('id', user.id)
-          .single();
-        if (profile) setAccountId(profile.account_id);
-      }
-      fetchData();
-    };
-    init();
-  }, [supabase]);
+    fetchData();
+  }, []);
 
   async function handleAddInvoice(e: React.FormEvent) {
     e.preventDefault();
-    if (!accountId) return;
-
     const { error } = await supabase.from('invoices').insert([{
       ...newInvoice,
-      account_id: accountId,
       amount: parseFloat(newInvoice.amount.replace(',', '.'))
     }]);
-
     if (!error) {
       setNewInvoice({ customer_id: '', description: '', amount: '', due_date: '' });
       setIsModalOpen(false);
@@ -128,7 +111,7 @@ export default function InvoicesPage() {
         .single();
 
       if (error || !template) {
-        alert('Template não encontrado.');
+        alert('Template não encontrado. Por favor, inicialize os padrões na página de Templates.');
         return;
       }
 
@@ -192,8 +175,8 @@ export default function InvoicesPage() {
   }
 
   const filteredInvoices = invoices.filter(inv => {
-    const matchesSearch = inv.customers?.name?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                         inv.description?.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = inv.customers.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                         inv.description.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || inv.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -278,7 +261,7 @@ export default function InvoicesPage() {
                 <tr key={inv.id} className="hover:bg-slate-50/50 transition-all group">
                   <td className="px-6 py-4">
                     <div className="flex flex-col">
-                      <span className="font-medium text-slate-800">{inv.customers?.name}</span>
+                      <span className="font-medium text-slate-800">{inv.customers.name}</span>
                       <span className="text-xs text-slate-500">{inv.description}</span>
                     </div>
                   </td>
@@ -435,7 +418,7 @@ export default function InvoicesPage() {
                 </p>
                 <div className="bg-slate-50 p-4 rounded-xl text-left space-y-1">
                   <p className="text-xs text-slate-400 uppercase font-semibold">Detalhes</p>
-                  <p className="text-sm font-medium text-slate-700">{selectedInvoice?.customers?.name}</p>
+                  <p className="text-sm font-medium text-slate-700">{selectedInvoice?.customers.name}</p>
                   <p className="text-sm text-slate-600">{selectedInvoice?.description}</p>
                   <p className="text-lg font-bold text-indigo-600">
                     {Number(selectedInvoice?.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
@@ -490,14 +473,19 @@ export default function InvoicesPage() {
                 {!selectedTemplate ? (
                   <div className="space-y-3">
                     {[
-                      { key: 'before_due', label: 'Lembrete: Antes do Vencimento' },
-                      { key: 'after_due', label: 'Cobrança: Após Vencimento' },
+                      { key: 'before_due_2d', label: 'Lembrete: 2 Dias Antes' },
+                      { key: 'before_due_1d', label: 'Lembrete: 1 Dia Antes' },
+                      { key: 'due_today', label: 'Aviso: Vencimento Hoje' },
+                      { key: 'after_due_1d', label: 'Cobrança: 1 Dia de Atraso' },
+                      { key: 'after_due_3d', label: 'Cobrança: 3 Dias de Atraso' },
+                      { key: 'after_due_7d', label: 'Cobrança: 7 Dias de Atraso' },
                       { key: 'paid_confirmation', label: 'Confirmação: Pagamento' },
                     ].map((item) => (
                       <button 
                         key={item.key}
                         disabled={isProcessing}
                         onClick={() => {
+                          console.log(`[Manual Send UI] Template button clicked: ${item.key}`);
                           prepareManualSend(item.key);
                         }}
                         className="w-full px-4 py-3 bg-white border border-slate-200 text-slate-700 rounded-xl text-sm font-bold hover:bg-indigo-50 hover:border-indigo-200 transition-all flex items-center justify-between group"
