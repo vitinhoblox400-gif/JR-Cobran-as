@@ -78,6 +78,13 @@ export default function WhatsAppPage() {
     try {
       console.log('[WhatsApp Page] Fetching QR Code...');
       const res = await fetch('/api/whatsapp/connect');
+      
+      if (res.status === 401) {
+        setError('Unauthorized');
+        setLoading(false);
+        return;
+      }
+
       const data = await res.json();
       
       if (data.status === 'connected') {
@@ -106,6 +113,14 @@ export default function WhatsAppPage() {
     try {
       console.log('[WhatsApp Page] Fetching status...');
       const res = await fetch('/api/whatsapp/status');
+      
+      if (res.status === 401) {
+        setError('Unauthorized');
+        setStatus('error');
+        setLoading(false);
+        return;
+      }
+
       const data = await res.json();
       
       if (data.raw?.instance?.instanceName) {
@@ -289,16 +304,25 @@ export default function WhatsAppPage() {
               <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl flex flex-col gap-2 text-rose-600 text-sm font-medium">
                 <div className="flex items-center gap-3">
                   <AlertCircle size={18} />
-                  {error}
+                  {error === 'Unauthorized' ? 'Sessão expirada ou inválida. Por favor, recarregue a página ou faça login novamente.' : error}
                 </div>
-                <button 
-                  onClick={handleTestConnection}
-                  disabled={isTestingConnection}
-                  className="text-xs text-indigo-600 hover:underline flex items-center gap-1 mt-1"
-                >
-                  {isTestingConnection ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
-                  Testar conexão com o servidor da API
-                </button>
+                <div className="flex gap-3 mt-1">
+                  <button 
+                    onClick={() => window.location.reload()}
+                    className="text-xs text-indigo-600 hover:underline flex items-center gap-1"
+                  >
+                    <RefreshCw size={12} />
+                    Recarregar página
+                  </button>
+                  <button 
+                    onClick={handleTestConnection}
+                    disabled={isTestingConnection}
+                    className="text-xs text-indigo-600 hover:underline flex items-center gap-1"
+                  >
+                    {isTestingConnection ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                    Testar conexão com o servidor da API
+                  </button>
+                </div>
               </div>
             )}
 
