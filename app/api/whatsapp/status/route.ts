@@ -45,18 +45,19 @@ export async function GET() {
     const response = await axios.get(url, { headers });
     
     const state = response.data?.instance?.state || response.data?.state;
+    const connectionStatus = response.data?.instance?.connectionStatus || response.data?.status;
     
     // Update database status
     await supabase.from('whatsapp_instances').upsert({
       account_id: accountId,
       instance_name: instanceName,
-      status: state === 'open' ? 'connected' : 'disconnected',
+      status: (state === 'open' || connectionStatus === 'open') ? 'connected' : 'disconnected',
       updated_at: new Date().toISOString(),
     }, { onConflict: 'account_id' });
 
     return NextResponse.json({ 
-      status: state === 'open' ? 'connected' : 'disconnected',
-      state: state,
+      status: (state === 'open' || connectionStatus === 'open') ? 'connected' : 'disconnected',
+      state: state || connectionStatus,
       raw: response.data
     });
   } catch (error: any) {

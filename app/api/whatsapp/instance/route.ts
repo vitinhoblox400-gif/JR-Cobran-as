@@ -41,13 +41,16 @@ export async function GET() {
     // Check connection status
     console.log(`[WhatsApp Instance] Checking status for ${instanceName} at ${baseUrl}`);
     const response = await axios.get(`${baseUrl}/instance/connectionState/${instanceName}`, { headers });
-    const state = response.data.instance.state;
+    const state = response.data?.instance?.state || response.data?.state;
+    const connectionStatus = response.data?.instance?.connectionStatus || response.data?.status;
+    
+    const isOpen = state === 'open' || connectionStatus === 'open';
     
     // Update database
     await supabase.from('whatsapp_instances').upsert({
       account_id: accountId,
       instance_name: instanceName,
-      status: state === 'open' ? 'connected' : 'disconnected',
+      status: isOpen ? 'connected' : 'disconnected',
       updated_at: new Date().toISOString(),
     }, { onConflict: 'account_id' });
 

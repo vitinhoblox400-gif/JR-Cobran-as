@@ -54,6 +54,25 @@ export default function WhatsAppPage() {
   const [isEditingInstance, setIsEditingInstance] = useState(false);
   const [newInstanceName, setNewInstanceName] = useState('');
   const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [availableInstances, setAvailableInstances] = useState<any[]>([]);
+  const [isLoadingInstances, setIsLoadingInstances] = useState(false);
+
+  const fetchAvailableInstances = async () => {
+    setIsLoadingInstances(true);
+    try {
+      const res = await fetch('/api/whatsapp/list-instances');
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setAvailableInstances(data);
+      } else if (data.instances && Array.isArray(data.instances)) {
+        setAvailableInstances(data.instances);
+      }
+    } catch (err) {
+      console.error('Error fetching instances:', err);
+    } finally {
+      setIsLoadingInstances(false);
+    }
+  };
 
   const fetchQrCode = useCallback(async () => {
     try {
@@ -203,15 +222,47 @@ export default function WhatsAppPage() {
                   <div className="flex items-center gap-2">
                     <p className="text-sm text-slate-500">Instância: </p>
                     {isEditingInstance ? (
-                      <div className="flex items-center gap-2">
-                        <input 
-                          type="text"
-                          value={newInstanceName}
-                          onChange={(e) => setNewInstanceName(e.target.value)}
-                          className="text-xs font-mono font-bold text-indigo-600 border-b border-indigo-200 focus:outline-none bg-transparent"
-                        />
-                        <button onClick={handleUpdateInstanceName} className="text-[10px] text-emerald-600 font-bold hover:underline">Salvar</button>
-                        <button onClick={() => setIsEditingInstance(false)} className="text-[10px] text-slate-400 font-bold hover:underline">Cancelar</button>
+                      <div className="flex flex-col gap-2 w-full max-w-xs">
+                        <div className="flex items-center gap-2">
+                          <input 
+                            type="text"
+                            value={newInstanceName}
+                            onChange={(e) => setNewInstanceName(e.target.value)}
+                            placeholder="Nome da instância"
+                            className="flex-1 text-xs font-mono font-bold text-indigo-600 border border-indigo-200 rounded px-2 py-1 focus:outline-none bg-white"
+                          />
+                          <button onClick={handleUpdateInstanceName} className="text-[10px] bg-emerald-600 text-white px-2 py-1 rounded font-bold hover:bg-emerald-700">Salvar</button>
+                          <button onClick={() => setIsEditingInstance(false)} className="text-[10px] text-slate-400 font-bold hover:underline">X</button>
+                        </div>
+                        
+                        <div className="mt-1">
+                          <button 
+                            onClick={fetchAvailableInstances}
+                            className="text-[10px] text-indigo-600 hover:underline flex items-center gap-1"
+                          >
+                            {isLoadingInstances ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />}
+                            Listar instâncias no servidor
+                          </button>
+                          
+                          {availableInstances.length > 0 && (
+                            <div className="mt-2 border border-slate-100 rounded bg-slate-50 max-h-32 overflow-y-auto">
+                              {availableInstances.map((inst: any) => (
+                                <button
+                                  key={inst.instanceName || inst.name}
+                                  onClick={() => {
+                                    setNewInstanceName(inst.instanceName || inst.name);
+                                  }}
+                                  className="w-full text-left px-2 py-1 text-[10px] hover:bg-indigo-50 border-b border-slate-100 last:border-0 flex justify-between items-center"
+                                >
+                                  <span>{inst.instanceName || inst.name}</span>
+                                  <span className={`text-[8px] px-1 rounded ${inst.status === 'open' || inst.connectionStatus === 'open' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                                    {inst.status || inst.connectionStatus || 'unknown'}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">

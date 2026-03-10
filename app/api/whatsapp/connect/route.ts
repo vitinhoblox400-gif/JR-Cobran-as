@@ -55,6 +55,12 @@ export async function GET() {
       const statusUrl = `${baseUrl}/instance/connectionState/${instanceName}`;
       const statusRes = await axios.get(statusUrl, { headers });
       state = statusRes.data?.instance?.state || statusRes.data?.state;
+      const connectionStatus = statusRes.data?.instance?.connectionStatus || statusRes.data?.status;
+      
+      if (state === 'open' || connectionStatus === 'open') {
+        state = 'open';
+      }
+      
       console.log(`[WhatsApp Connect] Current state: ${state}`);
     } catch (e: any) {
       if (e.response?.status === 404) {
@@ -96,7 +102,12 @@ export async function GET() {
     try {
       const connectRes = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers });
 
-      const qrcode = connectRes.data?.base64 || connectRes.data?.qrcode?.base64 || connectRes.data?.code;
+      // Try multiple possible locations for the QR code
+      const qrcode = 
+        connectRes.data?.base64 || 
+        connectRes.data?.qrcode?.base64 || 
+        connectRes.data?.code || 
+        (typeof connectRes.data === 'string' && connectRes.data.startsWith('data:image') ? connectRes.data : null);
 
       if (qrcode) {
         return NextResponse.json({ 
