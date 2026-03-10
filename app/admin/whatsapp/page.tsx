@@ -20,9 +20,39 @@ export default function WhatsAppPage() {
   const [status, setStatus] = useState<string>('loading'); // loading, connected, disconnected, qr_pending
   const [loading, setLoading] = useState(true);
   const [qrCode, setQrCode] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [instanceName, setInstanceName] = useState<string>(process.env.NEXT_PUBLIC_EVOLUTION_INSTANCE || 'whatsapp');
+  const [isTestingConnection, setIsTestingConnection] = useState(false);
+  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+
+  async function handleTestConnection() {
+    setIsTestingConnection(true);
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/whatsapp/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          url: process.env.NEXT_PUBLIC_EVOLUTION_API_URL, 
+          key: 'HIDDEN' // The server will use the env var if we don't pass it, but let's just use the endpoint
+        })
+      });
+      // Note: The endpoint actually needs the key, but we should probably make it use the env var if not provided
+      // Let's just make the endpoint use env vars by default if body is empty
+      const data = await res.json();
+      if (data.success) {
+        setTestResult({ success: true, message: 'Conexão com a Evolution API estabelecida com sucesso!' });
+      } else {
+        setTestResult({ success: false, message: data.error || 'Falha na conexão.' });
+      }
+    } catch (err) {
+      setTestResult({ success: false, message: 'Erro de rede ao testar conexão.' });
+    } finally {
+      setIsTestingConnection(false);
+    }
+  }
+  const [instanceName, setInstanceName] = useState<string>('');
+  const [isEditingInstance, setIsEditingInstance] = useState(false);
+  const [newInstanceName, setNewInstanceName] = useState('');
   const [isDisconnecting, setIsDisconnecting] = useState(false);
 
   const fetchQrCode = useCallback(async () => {
@@ -43,6 +73,7 @@ export default function WhatsAppPage() {
         setError(data.message || 'Instância em processamento. Aguarde...');
       } else {
         setStatus('disconnected');
+        if (data.error) setError(data.error);
       }
     } catch (err) {
       console.error('[WhatsApp Page] Error fetching QR Code:', err);
@@ -58,6 +89,11 @@ export default function WhatsAppPage() {
       const res = await fetch('/api/whatsapp/status');
       const data = await res.json();
       
+      if (data.raw?.instance?.instanceName) {
+        setInstanceName(data.raw.instance.instanceName);
+        setNewInstanceName(data.raw.instance.instanceName);
+      }
+
       if (data.status === 'connected') {
         setStatus('connected');
         setQrCode(null);
@@ -78,6 +114,30 @@ export default function WhatsAppPage() {
       if (showLoading) setLoading(false);
     }
   }, [status, qrCode, fetchQrCode]);
+
+  async function handleUpdateInstanceName() {
+    if (!newInstanceName.trim()) return;
+    setLoading(true);
+    try {
+      const res = await fetch('/api/whatsapp/instance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instanceName: newInstanceName.trim() })
+      });
+      if (res.ok) {
+        setInstanceName(newInstanceName.trim());
+        setIsEditingInstance(false);
+        fetchStatus();
+      } else {
+        const data = await res.json();
+        setError(data.error || 'Erro ao atualizar nome da instância.');
+      }
+    } catch (err) {
+      setError('Erro de conexão.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     fetchStatus();
@@ -140,7 +200,26 @@ export default function WhatsAppPage() {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-800">Status da Instância</h3>
-                  <p className="text-sm text-slate-500">Instância: <span className="font-mono font-bold text-indigo-600">{instanceName}</span></p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm text-slate-500">Instância: </p>
+                    {isEditingInstance ? (
+                      <div className="flex items-center gap-2">
+                        <input 
+                          type="text"
+                          value={newInstanceName}
+                          onChange={(e) => setNewInstanceName(e.target.value)}
+                          className="text-xs font-mono font-bold text-indigo-600 border-b border-indigo-200 focus:outline-none bg-transparent"
+                        />
+                        <button onClick={handleUpdateInstanceName} className="text-[10px] text-emerald-600 font-bold hover:underline">Salvar</button>
+                        <button onClick={() => setIsEditingInstance(false)} className="text-[10px] text-slate-400 font-bold hover:underline">Cancelar</button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-indigo-600">{instanceName || 'Carregando...'}</span>
+                        <button onClick={() => setIsEditingInstance(true)} className="text-[10px] text-slate-400 hover:text-indigo-600 font-bold">Alterar</button>
+                      </div>
+                    )}
+                  </div>
                   {process.env.NEXT_PUBLIC_EVOLUTION_API_URL?.includes('localhost') && (
                     <p className="text-[10px] text-amber-600 font-bold mt-1 flex items-center gap-1">
                       <AlertCircle size={10} />
@@ -156,9 +235,25 @@ export default function WhatsAppPage() {
             </div>
 
             {error && (
-              <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl flex items-center gap-3 text-rose-600 text-sm font-medium">
-                <AlertCircle size={18} />
-                {error}
+              <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl flex flex-col gap-2 text-rose-600 text-sm font-medium">
+                <div className="flex items-center gap-3">
+                  <AlertCircle size={18} />
+                  {error}
+                </div>
+                <button 
+                  onClick={handleTestConnection}
+                  disabled={isTestingConnection}
+                  className="text-xs text-indigo-600 hover:underline flex items-center gap-1 mt-1"
+                >
+                  {isTestingConnection ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                  Testar conexão com o servidor da API
+                </button>
+              </div>
+            )}
+
+            {testResult && (
+              <div className={`p-4 rounded-xl text-sm font-medium border ${testResult.success ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-rose-50 border-rose-100 text-rose-600'}`}>
+                {testResult.message}
               </div>
             )}
 

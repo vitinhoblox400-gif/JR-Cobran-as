@@ -67,7 +67,20 @@ export async function POST(req: NextRequest) {
   if (!account) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const accountId = account.id;
-  const { action } = await req.json();
+  const body = await req.json();
+  const { action, instanceName: newInstanceName } = body;
+
+  // If we are just updating the instance name in our DB
+  if (newInstanceName) {
+    const { error } = await supabase.from('whatsapp_instances').upsert({
+      account_id: accountId,
+      instance_name: newInstanceName,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'account_id' });
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ success: true, instanceName: newInstanceName });
+  }
 
   // Get or create instance name
   const instanceName = await getWhatsAppInstance(supabase, accountId);

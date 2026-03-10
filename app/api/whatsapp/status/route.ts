@@ -34,7 +34,10 @@ export async function GET() {
   const instanceName = await getWhatsAppInstance(supabase, accountId);
 
   if (!baseUrl || !instanceName || !API_KEY) {
-    return NextResponse.json({ error: 'Evolution API credentials missing or invalid' }, { status: 500 });
+    return NextResponse.json({ 
+      error: 'Configurações da Evolution API ausentes ou inválidas.',
+      details: { baseUrl, instanceName, hasApiKey: !!API_KEY }
+    }, { status: 500 });
   }
 
   try {
@@ -57,17 +60,19 @@ export async function GET() {
       raw: response.data
     });
   } catch (error: any) {
+    console.error('[WhatsApp Status] Error:', error.response?.data || error.message);
     if (error.response?.status === 404) {
       return NextResponse.json({ 
         status: 'disconnected',
         state: 'not_found',
-        error: 'Instance not found'
+        error: 'Instância não encontrada na Evolution API.'
       });
     }
 
     return NextResponse.json({ 
       status: 'error',
-      error: error.response?.data || error.message 
+      error: 'Erro ao conectar com a Evolution API.',
+      details: error.response?.data || error.message 
     }, { status: 500 });
   }
 }

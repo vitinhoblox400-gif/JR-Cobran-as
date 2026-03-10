@@ -35,34 +35,55 @@ export async function GET() {
   const instanceName = await getWhatsAppInstance(supabase, accountId);
 
   if (!baseUrl || !instanceName || !API_KEY) {
-    return NextResponse.json({ error: 'Evolution API credentials missing or invalid' }, { status: 500 });
+    console.error('[WhatsApp Connect] Missing credentials:', { baseUrl, instanceName, hasApiKey: !!API_KEY });
+    return NextResponse.json({ 
+      error: 'Configurações da Evolution API ausentes ou inválidas.',
+      details: { baseUrl, instanceName, hasApiKey: !!API_KEY },
+      help: 'Verifique as variáveis de ambiente EVOLUTION_API_URL e EVOLUTION_API_KEY na Vercel.'
+    }, { status: 500 });
+  }
+
+  if (baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1')) {
+    console.warn('[WhatsApp Connect] Localhost detected in production environment');
   }
 
   try {
+    console.log(`[WhatsApp Connect] Checking state for ${instanceName} at ${baseUrl}`);
     // 1. Check if instance exists and its status
     let state = '';
     try {
       const statusUrl = `${baseUrl}/instance/connectionState/${instanceName}`;
       const statusRes = await axios.get(statusUrl, { headers });
       state = statusRes.data?.instance?.state || statusRes.data?.state;
+      console.log(`[WhatsApp Connect] Current state: ${state}`);
     } catch (e: any) {
       if (e.response?.status === 404) {
+        console.log(`[WhatsApp Connect] Instance ${instanceName} not found, creating...`);
         // 2. Create instance if not found
-        await axios.post(`${baseUrl}/instance/create`, {
-          instanceName: instanceName,
-          token: API_KEY,
-          qrcode: true,
-        }, { headers });
-        
-        await supabase.from('whatsapp_instances').upsert({
-          account_id: accountId,
-          instance_name: instanceName,
-          status: 'disconnected',
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'account_id' });
-        
-        state = 'close';
+        try {
+          await axios.post(`${baseUrl}/instance/create`, {
+            instanceName: instanceName,
+            token: API_KEY,
+            qrcode: true,
+          }, { headers });
+          
+          await supabase.from('whatsapp_instances').upsert({
+            account_id: accountId,
+            instance_name: instanceName,
+            status: 'disconnected',
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'account_id' });
+          
+          state = 'close';
+        } catch (createError: any) {
+          console.error('[WhatsApp Connect] Error creating instance:', createError.response?.data || createError.message);
+          return NextResponse.json({ 
+            error: 'Erro ao criar instância na Evolution API.',
+            details: createError.response?.data || createError.message
+          }, { status: 500 });
+        }
       } else {
+        console.error('[WhatsApp Connect] Error checking state:', e.response?.data || e.message);
         throw e;
       }
     }

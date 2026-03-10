@@ -13,6 +13,27 @@ export default function LoginPage() {
   const router = useRouter();
   const supabase = createClient();
 
+  const [resending, setResending] = useState(false);
+  const [resendStatus, setResendStatus] = useState<string | null>(null);
+
+  const handleResendConfirmation = async () => {
+    if (!email) return;
+    setResending(true);
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: {
+        emailRedirectTo: `${window.location.origin}/api/auth/callback`,
+      },
+    });
+    if (error) {
+      setResendStatus('Erro ao reenviar: ' + error.message);
+    } else {
+      setResendStatus('Email de confirmação reenviado!');
+    }
+    setResending(false);
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -24,7 +45,11 @@ export default function LoginPage() {
     });
 
     if (error) {
-      setError(error.message);
+      if (error.message.includes('Email not confirmed')) {
+        setError('Por favor, confirme seu email antes de entrar. Verifique sua caixa de entrada.');
+      } else {
+        setError(error.message);
+      }
       setLoading(false);
     } else {
       router.push('/admin');
@@ -40,8 +65,20 @@ export default function LoginPage() {
       </div>
 
       {error && (
-        <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm">
-          {error}
+        <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm space-y-2">
+          <p>{error}</p>
+          {error.includes('confirme seu email') && (
+            <div className="pt-2 border-t border-red-100">
+              <button 
+                onClick={handleResendConfirmation}
+                disabled={resending}
+                className="text-xs font-bold underline hover:no-underline disabled:opacity-50"
+              >
+                {resending ? 'Reenviando...' : 'Reenviar email de confirmação'}
+              </button>
+              {resendStatus && <p className="mt-1 text-[10px] font-medium">{resendStatus}</p>}
+            </div>
+          )}
         </div>
       )}
 
