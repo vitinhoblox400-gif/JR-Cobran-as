@@ -12,6 +12,25 @@ const supabaseAdmin = createClient(
 const TIMEZONE = 'America/Sao_Paulo';
 
 export async function GET(req: NextRequest) {
+  // 0. Security check
+  const authHeader = req.headers.get('authorization');
+  const isVercelCron = req.headers.get('x-vercel-cron') === '1';
+  
+  if (process.env.CRON_SECRET && !isVercelCron && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+    console.error('[Cron Unauthorized]: Missing or invalid secret');
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    console.error('[Cron Error]: Supabase credentials missing');
+    return NextResponse.json({ error: 'Supabase credentials missing' }, { status: 500 });
+  }
+
+  if (!process.env.EVOLUTION_API_URL || !process.env.EVOLUTION_API_KEY) {
+    console.error('[Cron Error]: Evolution API credentials missing');
+    return NextResponse.json({ error: 'Evolution API credentials missing' }, { status: 500 });
+  }
+
   const now = toZonedTime(new Date(), TIMEZONE);
   const todayStr = format(now, 'yyyy-MM-dd');
 

@@ -37,6 +37,10 @@ export default function WhatsAppPage() {
       } else if (data.qrcode) {
         setQrCode(data.qrcode);
         setStatus('qr_pending');
+      } else if (data.status === 'pending') {
+        setStatus('pending');
+        setQrCode(null);
+        setError(data.message || 'Instância em processamento. Aguarde...');
       } else {
         setStatus('disconnected');
       }

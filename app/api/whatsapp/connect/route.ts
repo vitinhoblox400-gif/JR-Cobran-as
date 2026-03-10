@@ -10,7 +10,8 @@ const API_KEY = process.env.EVOLUTION_API_KEY;
 function normalizeUrl(url: string | undefined) {
   if (!url) return '';
   let normalized = url.trim().replace(/\/+$/, '');
-  if (!normalized.startsWith('http')) {
+  if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
+    // Default to https, but allow http if specified
     normalized = 'https://' + normalized;
   }
   return normalized;
@@ -74,10 +75,12 @@ export async function GET() {
     try {
       const connectRes = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers });
 
-      if (connectRes.data?.base64) {
+      const qrcode = connectRes.data?.base64 || connectRes.data?.qrcode?.base64 || connectRes.data?.code;
+
+      if (qrcode) {
         return NextResponse.json({ 
           status: 'qr_ready', 
-          qrcode: connectRes.data.base64 
+          qrcode: qrcode 
         });
       }
 
