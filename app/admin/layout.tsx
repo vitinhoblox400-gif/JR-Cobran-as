@@ -1,19 +1,20 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { 
   LayoutDashboard, 
   Users, 
   FileText, 
   MessageSquare, 
-  Settings, 
   LogOut,
   History,
-  Smartphone
+  Smartphone,
+  User
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { createClient } from '@/lib/supabase/client';
 
 const menuItems = [
   { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
@@ -26,17 +27,53 @@ const menuItems = [
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const supabase = createClient();
+  const [user, setUser] = useState<any>(null);
+  const [account, setAccount] = useState<any>(null);
+
+  useEffect(() => {
+    async function getUser() {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        setUser(user);
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('account_id, accounts(name)')
+          .eq('id', user.id)
+          .single();
+        
+        if (profile) {
+          setAccount(profile.accounts);
+        }
+      }
+    }
+    getUser();
+  }, [supabase]);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    router.push('/login');
+    router.refresh();
+  };
 
   return (
     <div className="flex h-screen bg-slate-50">
       {/* Sidebar */}
       <aside className="w-64 bg-white border-r border-slate-200 flex flex-col">
         <div className="p-6">
-          <h1 className="text-xl font-bold text-indigo-600 flex items-center gap-2">
-            <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white">
-              <FileText size={20} />
+          <h1 className="text-xl font-bold text-indigo-600 flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white">
+                <FileText size={20} />
+              </div>
+              SaaS Billing
             </div>
-            JR Cobranças
+            {account && (
+              <span className="text-xs font-medium text-slate-400 truncate px-1">
+                {account.name}
+              </span>
+            )}
           </h1>
         </div>
 
@@ -60,14 +97,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-100">
-          <Link
-            href="/"
-            className="flex items-center gap-3 px-4 py-3 text-slate-600 hover:bg-red-50 hover:text-red-600 rounded-xl transition-all"
+        <div className="p-4 border-t border-slate-100 space-y-2">
+          {user && (
+            <div className="px-4 py-2 flex items-center gap-3 text-slate-600">
+              <div className="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center">
+                <User size={16} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-medium truncate">{user.email}</p>
+              </div>
+            </div>
+          )}
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-4 py-3 text-slate-600 hover:bg-red-50 hover:text-red-600 rounded-xl transition-all"
           >
             <LogOut size={20} />
             Sair
-          </Link>
+          </button>
         </div>
       </aside>
 

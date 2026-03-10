@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
+import { getAccount } from '@/lib/supabase/account';
+import { createClient } from '@/lib/supabase/server';
+import { getWhatsAppInstance } from '@/lib/supabase/whatsapp';
 
 const API_URL = process.env.EVOLUTION_API_URL;
 const API_KEY = process.env.EVOLUTION_API_KEY;
-const INSTANCE = process.env.EVOLUTION_INSTANCE;
 
 function normalizeUrl(url: string | undefined) {
   if (!url) return '';
@@ -22,14 +24,16 @@ const headers = {
 };
 
 export async function GET() {
-  const sanitizedInstance = INSTANCE?.trim().replace(/\s+/g, '_');
-  
-  console.log('--- WHATSAPP CONNECT/QRCODE ---');
-  console.log('Base URL:', baseUrl);
-  console.log('Instance:', sanitizedInstance);
+  const supabase = await createClient();
+  const { account, user } = await getAccount(supabase);
+  if (!account) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  if (!baseUrl || !sanitizedInstance || !API_KEY) {
-    console.error('Missing Evolution API credentials. BaseURL:', baseUrl, 'Instance:', sanitizedInstance);
+  const accountId = account.id;
+
+  // Get or create instance name
+  const instanceName = await getWhatsAppInstance(supabase, accountId);
+
+  if (!baseUrl || !instanceName || !API_KEY) {
     return NextResponse.json({ error: 'Evolution API credentials missing or invalid' }, { status: 500 });
   }
 
@@ -37,20 +41,25 @@ export async function GET() {
     // 1. Check if instance exists and its status
     let state = '';
     try {
-      const statusUrl = `${baseUrl}/instance/connectionState/${sanitizedInstance}`;
-      console.log('Checking status at:', statusUrl);
+      const statusUrl = `${baseUrl}/instance/connectionState/${instanceName}`;
       const statusRes = await axios.get(statusUrl, { headers });
       state = statusRes.data?.instance?.state || statusRes.data?.state;
-      console.log('Current state:', state);
     } catch (e: any) {
       if (e.response?.status === 404) {
-        console.log('Instance not found, creating...');
         // 2. Create instance if not found
         await axios.post(`${baseUrl}/instance/create`, {
-          instanceName: sanitizedInstance,
+          instanceName: instanceName,
           token: API_KEY,
           qrcode: true,
         }, { headers });
+        
+        await supabase.from('whatsapp_instances').upsert({
+          account_id: accountId,
+          instance_name: instanceName,
+          status: 'disconnected',
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'account_id' });
+        
         state = 'close';
       } else {
         throw e;
@@ -62,10 +71,8 @@ export async function GET() {
     }
 
     // 3. Get QR Code
-    console.log('Fetching QR Code...');
     try {
-      const connectRes = await axios.get(`${baseUrl}/instance/connect/${sanitizedInstance}`, { headers });
-      console.log('Connect Response:', JSON.stringify(connectRes.data));
+      const connectRes = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers });
 
       if (connectRes.data?.base64) {
         return NextResponse.json({ 
@@ -80,9 +87,7 @@ export async function GET() {
         raw: connectRes.data 
       });
     } catch (connectError: any) {
-      // If connect returns 400, it might be because it's already trying to connect or in a weird state
       if (connectError.response?.status === 400) {
-        console.warn('Bad Request on connect, might be already connecting:', connectError.response?.data);
         return NextResponse.json({ 
           status: 'pending', 
           message: 'Instância em processamento ou já conectando',
@@ -94,7 +99,6 @@ export async function GET() {
 
   } catch (error: any) {
     const errorData = error.response?.data || error.message;
-    console.error('Error in WhatsApp connect:', JSON.stringify(errorData));
     return NextResponse.json({ 
       error: errorData 
     }, { status: 500 });
