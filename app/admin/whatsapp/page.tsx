@@ -80,7 +80,8 @@ export default function WhatsAppPage() {
       const res = await fetch('/api/whatsapp/connect');
       
       if (res.status === 401) {
-        setError('Unauthorized');
+        const data = await res.json();
+        setError(`Unauthorized: ${data.details || 'Sessão expirada'}`);
         setLoading(false);
         return;
       }
@@ -115,7 +116,8 @@ export default function WhatsAppPage() {
       const res = await fetch('/api/whatsapp/status');
       
       if (res.status === 401) {
-        setError('Unauthorized');
+        const data = await res.json();
+        setError(`Unauthorized: ${data.details || 'Sessão expirada'}`);
         setStatus('error');
         setLoading(false);
         return;
@@ -314,7 +316,12 @@ export default function WhatsAppPage() {
               <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl flex flex-col gap-2 text-rose-600 text-sm font-medium">
                 <div className="flex items-center gap-3">
                   <AlertCircle size={18} />
-                  {error === 'Unauthorized' ? 'Sessão expirada ou inválida. Por favor, recarregue a página ou faça login novamente.' : error}
+                  {error.startsWith('Unauthorized') ? (
+                    <div className="flex flex-col gap-1">
+                      <p>Sessão expirada ou inválida.</p>
+                      <p className="text-[10px] opacity-70">Detalhes: {error.split(': ')[1] || 'Nenhum detalhe disponível'}</p>
+                    </div>
+                  ) : error}
                 </div>
                 <div className="flex gap-3 mt-1">
                   <button 

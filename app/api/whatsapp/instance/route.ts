@@ -25,8 +25,13 @@ const headers = {
 
 export async function GET() {
   const supabase = await createClient();
-  const { account, user } = await getAccount(supabase);
-  if (!account) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { account, error: authError } = await getAccount(supabase);
+  if (!account) {
+    return NextResponse.json({ 
+      error: 'Unauthorized', 
+      details: authError || 'No account associated with user' 
+    }, { status: 401 });
+  }
 
   const accountId = account.id;
 
@@ -66,8 +71,13 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
-  const { account, user } = await getAccount(supabase);
-  if (!account) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { account, error: authError } = await getAccount(supabase);
+  if (!account) {
+    return NextResponse.json({ 
+      error: 'Unauthorized', 
+      details: authError || 'No account associated with user' 
+    }, { status: 401 });
+  }
 
   const accountId = account.id;
   const body = await req.json();
@@ -123,8 +133,13 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE() {
   const supabase = await createClient();
-  const { account, user } = await getAccount(supabase);
-  if (!account) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { account, error: authError } = await getAccount(supabase);
+  if (!account) {
+    return NextResponse.json({ 
+      error: 'Unauthorized', 
+      details: authError || 'No account associated with user' 
+    }, { status: 401 });
+  }
 
   const accountId = account.id;
 

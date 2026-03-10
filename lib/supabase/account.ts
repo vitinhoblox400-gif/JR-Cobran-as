@@ -7,11 +7,20 @@ export async function getAccount(supabaseClient?: SupabaseClient) {
     supabase = await createClient();
   }
   
-  const { data: { user } } = await supabase.auth.getUser();
+  let { data: { user }, error: userError } = await supabase.auth.getUser();
   
-  if (!user) return { user: null, account: null, accountId: null };
+  // Fallback to getSession if getUser fails (sometimes happens in certain environments)
+  if (!user) {
+    const { data: { session } } = await supabase.auth.getSession();
+    user = session?.user || null;
+  }
+  
+  if (!user) {
+    console.error('[getAccount] No user found:', userError);
+    return { user: null, account: null, accountId: null, error: 'No user session found' };
+  }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileFetchError } = await supabase
     .from('profiles')
     .select('account_id, accounts(*)')
     .eq('id', user.id)
@@ -30,7 +39,7 @@ export async function getAccount(supabaseClient?: SupabaseClient) {
       
     if (accError) {
       console.error('[getAccount] Error creating default account:', accError);
-      return { user, account: null, accountId: null };
+      return { user, account: null, accountId: null, error: 'Failed to create default account' };
     }
     
     // 2. Create profile
@@ -46,7 +55,7 @@ export async function getAccount(supabaseClient?: SupabaseClient) {
       
     if (profError) {
       console.error('[getAccount] Error creating default profile:', profError);
-      return { user, account: null, accountId: null };
+      return { user, account: null, accountId: null, error: 'Failed to create default profile' };
     }
     
     const account = Array.isArray(newProfile.accounts) ? newProfile.accounts[0] : newProfile.accounts;
