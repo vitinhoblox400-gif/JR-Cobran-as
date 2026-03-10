@@ -281,8 +281,18 @@ export default function WhatsAppPage() {
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-indigo-600">{instanceName || 'Carregando...'}</span>
-                        <button onClick={() => setIsEditingInstance(true)} className="text-[10px] text-slate-400 hover:text-indigo-600 font-bold">Alterar</button>
+                        <span className="font-mono font-bold text-indigo-600">
+                          {instanceName || (loading ? 'Carregando...' : 'Não definida')}
+                        </span>
+                        <button 
+                          onClick={() => {
+                            setNewInstanceName(instanceName);
+                            setIsEditingInstance(true);
+                          }}
+                          className="text-[10px] text-slate-400 hover:text-indigo-600 font-bold"
+                        >
+                          Alterar
+                        </button>
                       </div>
                     )}
                   </div>
