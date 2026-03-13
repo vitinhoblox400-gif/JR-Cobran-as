@@ -15,6 +15,11 @@ const DEFAULT_TEMPLATES = [
 
 export async function POST(req: NextRequest) {
   try {
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY.includes('placeholder')) {
+      console.error('[Seed] SUPABASE_SERVICE_ROLE_KEY is missing or placeholder');
+      return NextResponse.json({ error: 'Configuração do servidor incompleta (Service Role Key)' }, { status: 500 });
+    }
+
     console.log('[Seed] Starting template initialization...');
     
     const { data, error } = await supabaseAdmin

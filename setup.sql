@@ -25,14 +25,57 @@ CREATE TABLE IF NOT EXISTS message_templates (
   updated_at TIMESTAMPTZ DEFAULT now()
 );
 
--- Enable RLS on message_templates
-ALTER TABLE message_templates ENABLE ROW LEVEL SECURITY;
+-- Message Logs table
+CREATE TABLE IF NOT EXISTS message_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  invoice_id UUID REFERENCES invoices(id) ON DELETE SET NULL,
+  customer_id UUID REFERENCES customers(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL, -- SENT, FAILED
+  error TEXT,
+  response JSONB,
+  sent_at TIMESTAMPTZ DEFAULT now(),
+  created_at TIMESTAMPTZ DEFAULT now()
+);
 
--- Allow public access for now to ensure initialization works
-DROP POLICY IF EXISTS "Allow public read on message_templates" ON message_templates;
+-- WhatsApp Instances table
+CREATE TABLE IF NOT EXISTS whatsapp_instances (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  instance_name TEXT UNIQUE NOT NULL,
+  phone TEXT,
+  status TEXT DEFAULT 'disconnected',
+  qr_code TEXT,
+  connected_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Enable RLS on all tables
+ALTER TABLE customers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE message_templates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE message_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE whatsapp_instances ENABLE ROW LEVEL SECURITY;
+
+-- Allow public access for all tables (for development/demo purposes)
+DROP POLICY IF EXISTS "Allow public all on customers" ON customers;
+CREATE POLICY "Allow public all on customers" ON customers FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public all on invoices" ON invoices;
+CREATE POLICY "Allow public all on invoices" ON invoices FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public all on message_templates" ON message_templates;
 CREATE POLICY "Allow public all on message_templates" ON message_templates FOR ALL USING (true) WITH CHECK (true);
 
--- Initial templates (Old and New keys for compatibility)
+DROP POLICY IF EXISTS "Allow public all on message_logs" ON message_logs;
+CREATE POLICY "Allow public all on message_logs" ON message_logs FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public all on whatsapp_instances" ON whatsapp_instances;
+CREATE POLICY "Allow public all on whatsapp_instances" ON whatsapp_instances FOR ALL USING (true) WITH CHECK (true);
+
+-- Initial templates
 INSERT INTO message_templates (key, text) VALUES 
 ('before_due', 'Olá {{nome}}, passando para lembrar que sua cobrança de {{descricao}} no valor de R$ {{valor}} vence em {{data_vencimento}}.'),
 ('after_due', 'Olá {{nome}}, sua cobrança de {{descricao}} no valor de R$ {{valor}} venceu em {{data_vencimento}} e ainda consta em aberto. Assim que pagar, me avise.'),

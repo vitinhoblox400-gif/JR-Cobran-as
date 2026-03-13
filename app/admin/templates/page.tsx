@@ -39,6 +39,12 @@ export default function TemplatesPage() {
   }, []);
 
   const fetchTemplates = useCallback(async () => {
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder')) {
+      console.error('[Templates] Supabase URL is missing or placeholder');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
       const { data, error } = await supabase.from('message_templates').select('*').order('key');
@@ -50,6 +56,7 @@ export default function TemplatesPage() {
       }
 
       if (data) {
+        console.log('[Templates] Fetched templates:', data.length);
         setTemplates(data);
         const keys = data.map(t => t.key);
         const hasNewTemplates = keys.includes('before_due_2d');
@@ -214,6 +221,12 @@ export default function TemplatesPage() {
         <div>
           <h2 className="text-2xl font-bold text-slate-800">Templates de Mensagem</h2>
           <p className="text-slate-500 text-sm">Personalize as mensagens automáticas do sistema.</p>
+          {(!process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder')) && (
+            <div className="mt-2 p-2 bg-rose-50 text-rose-600 text-xs rounded-lg border border-rose-100 flex items-center gap-2">
+              <AlertCircle size={14} />
+              Configuração do Supabase ausente. Verifique as variáveis de ambiente.
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <button 

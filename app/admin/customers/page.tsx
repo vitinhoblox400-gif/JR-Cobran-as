@@ -1,13 +1,17 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { supabase } from '@/lib/supabase';
 import { 
+  Users, 
   Plus, 
   Search, 
+  MoreVertical, 
   Edit2, 
   Trash2, 
   Phone,
+  User,
+  AlertCircle
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -17,48 +21,56 @@ export default function CustomersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: '', phone: '' });
-  const [accountId, setAccountId] = useState<string | null>(null);
-  const supabase = createClient();
 
   const fetchCustomers = React.useCallback(async () => {
-    const { data } = await supabase
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder')) {
+      console.error('[Customers] Supabase URL is missing or placeholder');
+      setLoading(false);
+      return;
+    }
+    
+    const { data, error } = await supabase
       .from('customers')
       .select('*')
       .order('created_at', { ascending: false });
+    
+    if (error) {
+      console.error('[Customers] Fetch error:', error);
+    } else {
+      console.log('[Customers] Fetched customers:', data?.length || 0);
+    }
     setCustomers(data || []);
     setLoading(false);
-  }, [supabase]);
+  }, []);
 
   useEffect(() => {
     const init = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('account_id')
-          .eq('id', user.id)
-          .single();
-        if (profile) setAccountId(profile.account_id);
-      }
       setLoading(true);
       await fetchCustomers();
     };
     init();
-  }, [fetchCustomers, supabase]);
+  }, [fetchCustomers]);
 
   async function handleAddCustomer(e: React.FormEvent) {
     e.preventDefault();
-    if (!accountId) return;
+    console.log('[Customers] Attempting to save customer:', newCustomer);
+    
+    try {
+      const { data, error } = await supabase.from('customers').insert([newCustomer]).select();
+      
+      if (error) {
+        console.error('[Customers] Insert error:', error);
+        alert(`Erro ao salvar cliente: ${error.message}`);
+        return;
+      }
 
-    const { error } = await supabase.from('customers').insert([{
-      ...newCustomer,
-      account_id: accountId
-    }]);
-
-    if (!error) {
+      console.log('[Customers] Successfully saved:', data);
       setNewCustomer({ name: '', phone: '' });
       setIsModalOpen(false);
       fetchCustomers();
+    } catch (err) {
+      console.error('[Customers] Unexpected error:', err);
+      alert('Erro inesperado ao salvar cliente.');
     }
   }
 
@@ -80,6 +92,12 @@ export default function CustomersPage() {
         <div>
           <h2 className="text-2xl font-bold text-slate-800">Clientes</h2>
           <p className="text-slate-500 text-sm">Gerencie sua base de clientes.</p>
+          {(!process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder')) && (
+            <div className="mt-2 p-2 bg-rose-50 text-rose-600 text-xs rounded-lg border border-rose-100 flex items-center gap-2">
+              <AlertCircle size={14} />
+              Configuração do Supabase ausente. Verifique as variáveis de ambiente.
+            </div>
+          )}
         </div>
         <button 
           onClick={() => setIsModalOpen(true)}
