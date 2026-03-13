@@ -32,24 +32,38 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [user, setUser] = useState<any>(null);
   const [account, setAccount] = useState<any>(null);
 
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
     async function getUser() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        setUser(user);
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('account_id, accounts(name)')
-          .eq('id', user.id)
-          .single();
-        
-        if (profile) {
-          setAccount(profile.accounts);
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          setUser(user);
+          const { data: profile, error: profileError } = await supabase
+            .from('profiles')
+            .select('account_id, accounts(name)')
+            .eq('id', user.id)
+            .single();
+          
+          if (profileError) {
+            console.error('Error fetching profile in layout:', profileError);
+            setError('Erro ao carregar perfil. Verifique se as migrações do banco de dados foram aplicadas.');
+          } else if (profile) {
+            setAccount(profile.accounts);
+          }
+        } else {
+          router.push('/login');
         }
+      } catch (err) {
+        console.error('Unexpected error in layout:', err);
+      } finally {
+        setLoading(false);
       }
     }
     getUser();
-  }, [supabase]);
+  }, [supabase, router]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -72,6 +86,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             {account && (
               <span className="text-xs font-medium text-slate-400 truncate px-1">
                 {account.name}
+              </span>
+            )}
+            {error && (
+              <span className="text-[10px] font-medium text-red-500 px-1 leading-tight">
+                {error}
               </span>
             )}
           </h1>

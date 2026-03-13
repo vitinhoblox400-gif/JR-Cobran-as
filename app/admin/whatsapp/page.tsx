@@ -318,8 +318,12 @@ export default function WhatsAppPage() {
                   <AlertCircle size={18} />
                   {error.startsWith('Unauthorized') ? (
                     <div className="flex flex-col gap-1">
-                      <p>Sessão expirada ou inválida.</p>
-                      <p className="text-[10px] opacity-70">Detalhes: {error.split(': ')[1] || 'Nenhum detalhe disponível'}</p>
+                      <p>Acesso não autorizado ou sessão expirada.</p>
+                      <p className="text-[10px] opacity-70">
+                        {error.includes('Sessão não encontrada') 
+                          ? 'Sua sessão de login não foi detectada pelo servidor. Tente sair e entrar novamente.' 
+                          : `Detalhes: ${error.split(': ')[1] || 'Nenhum detalhe disponível'}`}
+                      </p>
                     </div>
                   ) : error}
                 </div>

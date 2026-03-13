@@ -24,8 +24,13 @@ const headers = {
 
 export async function GET() {
   const supabase = await createClient();
-  const { account } = await getAccount(supabase);
-  if (!account) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { account, error: authError } = await getAccount(supabase);
+  if (!account) {
+    return NextResponse.json({ 
+      error: 'Unauthorized', 
+      details: authError || 'No account associated with user' 
+    }, { status: 401 });
+  }
 
   if (!baseUrl || !API_KEY) {
     return NextResponse.json({ error: 'Evolution API credentials missing' }, { status: 500 });

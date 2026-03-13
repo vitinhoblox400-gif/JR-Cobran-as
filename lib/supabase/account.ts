@@ -7,17 +7,35 @@ export async function getAccount(supabaseClient?: SupabaseClient) {
     supabase = await createClient();
   }
   
-  let { data: { user }, error: userError } = await supabase.auth.getUser();
+  let userResponse;
+  try {
+    userResponse = await supabase.auth.getUser();
+  } catch (e) {
+    console.error('[getAccount] getUser threw error:', e);
+    userResponse = { data: { user: null }, error: e };
+  }
   
-  // Fallback to getSession if getUser fails (sometimes happens in certain environments)
+  let user = userResponse.data?.user;
+  let userError = userResponse.error;
+  
+  // Fallback to getSession if getUser fails
   if (!user) {
-    const { data: { session } } = await supabase.auth.getSession();
-    user = session?.user || null;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      user = session?.user || null;
+    } catch (e) {
+      console.error('[getAccount] getSession threw error:', e);
+    }
   }
   
   if (!user) {
-    console.error('[getAccount] No user found:', userError);
-    return { user: null, account: null, accountId: null, error: 'No user session found' };
+    console.error('[getAccount] No user found. Error:', userError);
+    return { 
+      user: null, 
+      account: null, 
+      accountId: null, 
+      error: 'Sessão não encontrada. Por favor, faça login novamente.' 
+    };
   }
 
   const { data: profile, error: profileFetchError } = await supabase
@@ -26,14 +44,23 @@ export async function getAccount(supabaseClient?: SupabaseClient) {
     .eq('id', user.id)
     .single();
 
+  if (profileFetchError && profileFetchError.code !== 'PGRST116') {
+    console.error('[getAccount] Error fetching profile:', profileFetchError);
+    return { user, account: null, accountId: null, error: `Profile fetch error: ${profileFetchError.message}` };
+  }
+
   if (!profile) {
     // If profile is missing, create a default account and profile for this user
     console.log(`[getAccount] Profile missing for user ${user.id}, creating default...`);
     
     // 1. Create account
+    const slug = `conta-${Math.random().toString(36).substring(2, 10)}`;
     const { data: newAccount, error: accError } = await supabase
       .from('accounts')
-      .insert({ name: 'Minha Empresa' })
+      .insert({ 
+        name: 'Minha Empresa',
+        slug: slug
+      })
       .select()
       .single();
       
@@ -48,7 +75,8 @@ export async function getAccount(supabaseClient?: SupabaseClient) {
       .insert({
         id: user.id,
         account_id: newAccount.id,
-        full_name: user.user_metadata?.full_name || 'Usuário'
+        full_name: user.user_metadata?.full_name || 'Usuário',
+        email: user.email
       })
       .select('account_id, accounts(*)')
       .single();
