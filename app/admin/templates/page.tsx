@@ -156,6 +156,8 @@ export default function TemplatesPage() {
       } else {
         console.warn('[Templates] API seeding failed, trying client-side fallback...');
         const DEFAULT_TEMPLATES = [
+          { key: 'before_due', text: 'Olá {{nome}}, passando para lembrar que sua cobrança de {{descricao}} no valor de R$ {{valor}} vence em {{data_vencimento}}.' },
+          { key: 'after_due', text: 'Olá {{nome}}, sua cobrança de {{descricao}} no valor de R$ {{valor}} venceu em {{data_vencimento}} e ainda consta em aberto. Assim que pagar, me avise.' },
           { key: 'before_due_2d', text: 'Olá {{nome}}, sua fatura de {{descricao}} no valor de {{valor}} vence em 2 dias ({{data_vencimento}}). Evite multas pagando em dia!' },
           { key: 'before_due_1d', text: 'Olá {{nome}}, lembrete: sua fatura de {{descricao}} vence amanhã, dia {{data_vencimento}}. Valor: {{valor}}.' },
           { key: 'due_today', text: 'Olá {{nome}}, sua fatura de {{descricao}} vence HOJE ({{data_vencimento}}). Valor: {{valor}}. Já realizou o pagamento?' },
@@ -193,6 +195,8 @@ export default function TemplatesPage() {
 
   const getTemplateTitle = (key: string) => {
     switch (key) {
+      case 'before_due': return 'Lembrete: Vencimento (Padrão)';
+      case 'after_due': return 'Cobrança: Atraso (Padrão)';
       case 'before_due_2d': return 'Lembrete: 2 Dias Antes do Vencimento';
       case 'before_due_1d': return 'Lembrete: 1 Dia Antes do Vencimento';
       case 'due_today': return 'Aviso: Vencimento Hoje';
