@@ -322,7 +322,9 @@ export default function WhatsAppPage() {
                       <p className="text-[10px] opacity-70">
                         {error.includes('Sessão não encontrada') 
                           ? 'Sua sessão de login não foi detectada pelo servidor. Tente sair e entrar novamente.' 
-                          : `Detalhes: ${error.split(': ')[1] || 'Nenhum detalhe disponível'}`}
+                          : error.includes(': ') 
+                            ? `Detalhes: ${error.split(': ')[1]}` 
+                            : `Detalhes: ${error}`}
                       </p>
                     </div>
                   ) : error}

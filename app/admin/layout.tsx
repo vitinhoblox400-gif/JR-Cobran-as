@@ -51,7 +51,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             console.error('Error fetching profile in layout:', profileError);
             setError('Erro ao carregar perfil. Verifique se as migrações do banco de dados foram aplicadas.');
           } else if (profile) {
-            setAccount(profile.accounts);
+            const acc = Array.isArray(profile.accounts) ? profile.accounts[0] : profile.accounts;
+            setAccount(acc);
           }
         } else {
           router.push('/login');
