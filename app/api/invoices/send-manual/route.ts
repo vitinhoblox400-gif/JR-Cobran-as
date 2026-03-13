@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { createClient } from '@supabase/supabase-js';
 import { sendWhatsAppMessage, replaceVariables } from '@/lib/whatsapp';
 import { format } from 'date-fns';
-import { getAccount } from '@/lib/supabase/account';
-import { getWhatsAppInstance } from '@/lib/supabase/whatsapp';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+);
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createClient();
-    const { account, user } = await getAccount(supabase);
-    if (!account) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
     const { invoiceId, templateKey, customMessage } = await req.json();
 
     if (!invoiceId) {
@@ -23,7 +22,6 @@ export async function POST(req: NextRequest) {
       .from('invoices')
       .select('*, customers(*)')
       .eq('id', invoiceId)
-      .eq('account_id', account.id)
       .single();
 
     if (invError || !invoice) {
@@ -44,7 +42,6 @@ export async function POST(req: NextRequest) {
         .from('message_templates')
         .select('*')
         .eq('key', templateKey)
-        .eq('account_id', account.id)
         .single();
 
       if (tempError || !template) {
@@ -65,13 +62,11 @@ export async function POST(req: NextRequest) {
     console.log(`[Manual Send] Sending message to ${invoice.customers.phone}: ${message.substring(0, 50)}...`);
 
     // 4. Send message
-    const instanceName = await getWhatsAppInstance(supabase, account.id);
-    const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message, instanceName);
+    const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message);
     console.log(`[Manual Send] Send result: ${sendResult.status}`, sendResult.error || '');
 
     // 5. Log result
     await supabase.from('message_logs').insert({
-      account_id: account.id,
       invoice_id: invoice.id,
       customer_id: invoice.customer_id,
       kind: templateKey || 'manual_custom',

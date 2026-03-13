@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { supabase } from '@/lib/supabase';
 import { 
   Users, 
   FileText, 
@@ -9,7 +9,7 @@ import {
   Clock, 
   TrendingUp,
   ArrowUpRight,
-  MessageSquare,
+  ArrowDownRight
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -20,26 +20,16 @@ export default function Dashboard() {
     paidInvoices: 0,
     totalAmount: 0,
   });
-  const [recentActivity, setRecentActivity] = useState<any[]>([]);
-  const [upcomingDue, setUpcomingDue] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const supabase = createClient();
 
   useEffect(() => {
     async function fetchStats() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
       const [
         { count: customersCount },
-        { data: invoices },
-        { data: recentLogs },
-        { data: upcoming }
+        { data: invoices }
       ] = await Promise.all([
         supabase.from('customers').select('*', { count: 'exact', head: true }),
-        supabase.from('invoices').select('amount, status'),
-        supabase.from('message_logs').select('*, customers(name)').order('created_at', { ascending: false }).limit(5),
-        supabase.from('invoices').select('*, customers(name)').eq('status', 'pending').order('due_date', { ascending: true }).limit(5)
+        supabase.from('invoices').select('amount, status')
       ]);
 
       const pending = invoices?.filter(i => i.status === 'pending') || [];
@@ -52,13 +42,11 @@ export default function Dashboard() {
         paidInvoices: paid.length,
         totalAmount: total,
       });
-      setRecentActivity(recentLogs || []);
-      setUpcomingDue(upcoming || []);
       setLoading(false);
     }
 
     fetchStats();
-  }, [supabase]);
+  }, []);
 
   const cards = [
     { name: 'Total Clientes', value: stats.totalCustomers, icon: Users, color: 'text-blue-600', bg: 'bg-blue-50' },
@@ -91,7 +79,7 @@ export default function Dashboard() {
               </div>
               <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full flex items-center gap-1">
                 <ArrowUpRight size={12} />
-                Ativo
+                +12%
               </span>
             </div>
             <h3 className="text-slate-500 text-sm font-medium">{card.name}</h3>
@@ -102,46 +90,38 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-          <h3 className="text-lg font-bold text-slate-800 mb-6">Mensagens Recentes</h3>
+          <h3 className="text-lg font-bold text-slate-800 mb-6">Atividade Recente</h3>
           <div className="space-y-6">
-            {recentActivity.length > 0 ? recentActivity.map((log) => (
-              <div key={log.id} className="flex items-center gap-4">
-                <div className={`w-10 h-10 rounded-full flex items-center justify-center ${log.status === 'SENT' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`}>
-                  <MessageSquare size={20} />
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center gap-4">
+                <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                  <FileText size={20} />
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-800 truncate">{log.customers?.name}</p>
-                  <p className="text-xs text-slate-500 truncate">{log.kind} • {log.status}</p>
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-slate-800">Nova fatura gerada</p>
+                  <p className="text-xs text-slate-500">Cliente: João Silva • R$ 150,00</p>
                 </div>
-                <span className="text-xs text-slate-400 whitespace-nowrap">
-                  {new Date(log.created_at).toLocaleDateString()}
-                </span>
+                <span className="text-xs text-slate-400">2h atrás</span>
               </div>
-            )) : (
-              <p className="text-sm text-slate-500 text-center py-4">Nenhuma atividade recente.</p>
-            )}
+            ))}
           </div>
         </div>
 
         <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
           <h3 className="text-lg font-bold text-slate-800 mb-6">Próximos Vencimentos</h3>
           <div className="space-y-6">
-            {upcomingDue.length > 0 ? upcomingDue.map((invoice) => (
-              <div key={invoice.id} className="flex items-center gap-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center gap-4">
                 <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center text-amber-600">
                   <Clock size={20} />
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-800 truncate">{invoice.customers?.name}</p>
-                  <p className="text-xs text-slate-500 truncate">{invoice.description} • {Number(invoice.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-slate-800">Vencimento em 2 dias</p>
+                  <p className="text-xs text-slate-500">Cliente: Maria Oliveira • R$ 290,00</p>
                 </div>
-                <span className="text-xs font-medium text-amber-600 whitespace-nowrap">
-                  {new Date(invoice.due_date + 'T12:00:00Z').toLocaleDateString()}
-                </span>
+                <span className="text-xs font-medium text-amber-600">Pendente</span>
               </div>
-            )) : (
-              <p className="text-sm text-slate-500 text-center py-4">Nenhum vencimento próximo.</p>
-            )}
+            ))}
           </div>
         </div>
       </div>
