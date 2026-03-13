@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { createClient } from '@/lib/supabase/client';
+import { getAccount } from '@/lib/supabase/account';
 
 const menuItems = [
   { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
@@ -36,34 +37,31 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    async function getUser() {
+    async function init() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          setUser(user);
-          const { data: profile, error: profileError } = await supabase
-            .from('profiles')
-            .select('account_id, accounts(name)')
-            .eq('id', user.id)
-            .single();
-          
-          if (profileError) {
-            console.error('Error fetching profile in layout:', profileError);
-            setError('Erro ao carregar perfil. Verifique se as migrações do banco de dados foram aplicadas.');
-          } else if (profile) {
-            const acc = Array.isArray(profile.accounts) ? profile.accounts[0] : profile.accounts;
-            setAccount(acc);
+        const { user: authedUser, account: userAccount, error: authError } = await getAccount(supabase);
+        
+        if (authError) {
+          console.error('Auth error in layout:', authError);
+          setError(authError);
+        }
+
+        if (authedUser) {
+          setUser(authedUser);
+          if (userAccount) {
+            setAccount(userAccount);
           }
         } else {
           router.push('/login');
         }
       } catch (err) {
         console.error('Unexpected error in layout:', err);
+        setError('Erro inesperado ao carregar sessão.');
       } finally {
         setLoading(false);
       }
     }
-    getUser();
+    init();
   }, [supabase, router]);
 
   const handleLogout = async () => {

@@ -1,12 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 
-export async function getAccount(supabaseClient?: SupabaseClient) {
-  let supabase = supabaseClient;
-  if (!supabase) {
-    const { createClient } = await import('./server');
-    supabase = await createClient();
-  }
-  
+export async function getAccount(supabase: SupabaseClient) {
   let userResponse;
   try {
     userResponse = await supabase.auth.getUser();

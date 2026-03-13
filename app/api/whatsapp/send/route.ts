@@ -5,9 +5,10 @@ import { createClient } from '@/lib/supabase/server';
 
 export async function POST(req: NextRequest) {
   try {
-    const accountData = await getAccount();
-    if (!accountData) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const supabase = await createClient();
+    const accountData = await getAccount(supabase);
+    if (!accountData || !accountData.account) {
+      return NextResponse.json({ error: 'Unauthorized', details: accountData?.error }, { status: 401 });
     }
 
     const { accountId } = accountData;
@@ -17,7 +18,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Number and text are required' }, { status: 400 });
     }
 
-    const supabase = await createClient();
     const { data: instance } = await supabase
       .from('whatsapp_instances')
       .select('instance_name')
