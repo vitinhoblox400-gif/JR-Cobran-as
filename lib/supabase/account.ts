@@ -77,7 +77,13 @@ export async function getAccount(supabase: SupabaseClient) {
       
     if (profError) {
       console.error('[getAccount] Error creating default profile:', profError);
-      return { user, account: null, accountId: null, error: 'Failed to create default profile' };
+      // Return the user and account even if profile creation failed, so the UI can still function
+      return { 
+        user, 
+        account: newAccount, 
+        accountId: newAccount.id, 
+        error: `Aviso: Perfil criado parcialmente. Detalhes: ${profError.message}` 
+      };
     }
     
     const account = Array.isArray(newProfile.accounts) ? newProfile.accounts[0] : newProfile.accounts;

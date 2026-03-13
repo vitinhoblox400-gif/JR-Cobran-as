@@ -11,7 +11,8 @@ import {
   LogOut,
   History,
   Smartphone,
-  User
+  User,
+  AlertCircle
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { createClient } from '@/lib/supabase/client';
@@ -138,6 +139,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto">
+        {error && (
+          <div className="mx-8 mt-8 p-4 bg-amber-50 border border-amber-100 rounded-xl text-amber-700 text-sm flex items-center gap-3">
+            <AlertCircle size={18} />
+            <p>{error}</p>
+          </div>
+        )}
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
