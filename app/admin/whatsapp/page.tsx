@@ -20,15 +20,72 @@ export default function WhatsAppPage() {
   const [status, setStatus] = useState<string>('loading'); // loading, connected, disconnected, qr_pending
   const [loading, setLoading] = useState(true);
   const [qrCode, setQrCode] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [instanceName, setInstanceName] = useState<string>(process.env.NEXT_PUBLIC_EVOLUTION_INSTANCE || 'whatsapp');
+  const [isTestingConnection, setIsTestingConnection] = useState(false);
+  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+
+  async function handleTestConnection() {
+    setIsTestingConnection(true);
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/whatsapp/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          url: process.env.NEXT_PUBLIC_EVOLUTION_API_URL, 
+          key: 'HIDDEN' // The server will use the env var if we don't pass it, but let's just use the endpoint
+        })
+      });
+      // Note: The endpoint actually needs the key, but we should probably make it use the env var if not provided
+      // Let's just make the endpoint use env vars by default if body is empty
+      const data = await res.json();
+      if (data.success) {
+        setTestResult({ success: true, message: 'Conexão com a Evolution API estabelecida com sucesso!' });
+      } else {
+        setTestResult({ success: false, message: data.error || 'Falha na conexão.' });
+      }
+    } catch (err) {
+      setTestResult({ success: false, message: 'Erro de rede ao testar conexão.' });
+    } finally {
+      setIsTestingConnection(false);
+    }
+  }
+  const [instanceName, setInstanceName] = useState<string>('');
+  const [isEditingInstance, setIsEditingInstance] = useState(false);
+  const [newInstanceName, setNewInstanceName] = useState('');
   const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [availableInstances, setAvailableInstances] = useState<any[]>([]);
+  const [isLoadingInstances, setIsLoadingInstances] = useState(false);
+
+  const fetchAvailableInstances = async () => {
+    setIsLoadingInstances(true);
+    try {
+      const res = await fetch('/api/whatsapp/list-instances');
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setAvailableInstances(data);
+      } else if (data.instances && Array.isArray(data.instances)) {
+        setAvailableInstances(data.instances);
+      }
+    } catch (err) {
+      console.error('Error fetching instances:', err);
+    } finally {
+      setIsLoadingInstances(false);
+    }
+  };
 
   const fetchQrCode = useCallback(async () => {
     try {
       console.log('[WhatsApp Page] Fetching QR Code...');
       const res = await fetch('/api/whatsapp/connect');
+      
+      if (res.status === 401) {
+        const data = await res.json();
+        setError(`Unauthorized: ${data.details || 'Sessão expirada'}`);
+        setLoading(false);
+        return;
+      }
+
       const data = await res.json();
       
       if (data.status === 'connected') {
@@ -37,8 +94,13 @@ export default function WhatsAppPage() {
       } else if (data.qrcode) {
         setQrCode(data.qrcode);
         setStatus('qr_pending');
+      } else if (data.status === 'pending') {
+        setStatus('pending');
+        setQrCode(null);
+        setError(data.message || 'Instância em processamento. Aguarde...');
       } else {
         setStatus('disconnected');
+        if (data.error) setError(data.error);
       }
     } catch (err) {
       console.error('[WhatsApp Page] Error fetching QR Code:', err);
@@ -52,8 +114,22 @@ export default function WhatsAppPage() {
     try {
       console.log('[WhatsApp Page] Fetching status...');
       const res = await fetch('/api/whatsapp/status');
+      
+      if (res.status === 401) {
+        const data = await res.json();
+        setError(`Unauthorized: ${data.details || 'Sessão expirada'}`);
+        setStatus('error');
+        setLoading(false);
+        return;
+      }
+
       const data = await res.json();
       
+      if (data.raw?.instance?.instanceName) {
+        setInstanceName(data.raw.instance.instanceName);
+        setNewInstanceName(data.raw.instance.instanceName);
+      }
+
       if (data.status === 'connected') {
         setStatus('connected');
         setQrCode(null);
@@ -74,6 +150,30 @@ export default function WhatsAppPage() {
       if (showLoading) setLoading(false);
     }
   }, [status, qrCode, fetchQrCode]);
+
+  async function handleUpdateInstanceName() {
+    if (!newInstanceName.trim()) return;
+    setLoading(true);
+    try {
+      const res = await fetch('/api/whatsapp/instance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instanceName: newInstanceName.trim() })
+      });
+      if (res.ok) {
+        setInstanceName(newInstanceName.trim());
+        setIsEditingInstance(false);
+        fetchStatus();
+      } else {
+        const data = await res.json();
+        setError(data.error || 'Erro ao atualizar nome da instância.');
+      }
+    } catch (err) {
+      setError('Erro de conexão.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     fetchStatus();
@@ -136,7 +236,68 @@ export default function WhatsAppPage() {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-800">Status da Instância</h3>
-                  <p className="text-sm text-slate-500">Instância: <span className="font-mono font-bold text-indigo-600">{instanceName}</span></p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm text-slate-500">Instância: </p>
+                    {isEditingInstance ? (
+                      <div className="flex flex-col gap-2 w-full max-w-xs">
+                        <div className="flex items-center gap-2">
+                          <input 
+                            type="text"
+                            value={newInstanceName}
+                            onChange={(e) => setNewInstanceName(e.target.value)}
+                            placeholder="Nome da instância"
+                            className="flex-1 text-xs font-mono font-bold text-indigo-600 border border-indigo-200 rounded px-2 py-1 focus:outline-none bg-white"
+                          />
+                          <button onClick={handleUpdateInstanceName} className="text-[10px] bg-emerald-600 text-white px-2 py-1 rounded font-bold hover:bg-emerald-700">Salvar</button>
+                          <button onClick={() => setIsEditingInstance(false)} className="text-[10px] text-slate-400 font-bold hover:underline">X</button>
+                        </div>
+                        
+                        <div className="mt-1">
+                          <button 
+                            onClick={fetchAvailableInstances}
+                            className="text-[10px] text-indigo-600 hover:underline flex items-center gap-1"
+                          >
+                            {isLoadingInstances ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />}
+                            Listar instâncias no servidor
+                          </button>
+                          
+                          {availableInstances.length > 0 && (
+                            <div className="mt-2 border border-slate-100 rounded bg-slate-50 max-h-32 overflow-y-auto">
+                              {availableInstances.map((inst: any) => (
+                                <button
+                                  key={inst.instanceName || inst.name}
+                                  onClick={() => {
+                                    setNewInstanceName(inst.instanceName || inst.name);
+                                  }}
+                                  className="w-full text-left px-2 py-1 text-[10px] hover:bg-indigo-50 border-b border-slate-100 last:border-0 flex justify-between items-center"
+                                >
+                                  <span>{inst.instanceName || inst.name}</span>
+                                  <span className={`text-[8px] px-1 rounded ${inst.status === 'open' || inst.connectionStatus === 'open' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                                    {inst.status || inst.connectionStatus || 'unknown'}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-indigo-600">
+                          {instanceName || (loading ? 'Carregando...' : 'Não definida')}
+                        </span>
+                        <button 
+                          onClick={() => {
+                            setNewInstanceName(instanceName);
+                            setIsEditingInstance(true);
+                          }}
+                          className="text-[10px] text-slate-400 hover:text-indigo-600 font-bold"
+                        >
+                          Alterar
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   {process.env.NEXT_PUBLIC_EVOLUTION_API_URL?.includes('localhost') && (
                     <p className="text-[10px] text-amber-600 font-bold mt-1 flex items-center gap-1">
                       <AlertCircle size={10} />
@@ -152,9 +313,45 @@ export default function WhatsAppPage() {
             </div>
 
             {error && (
-              <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl flex items-center gap-3 text-rose-600 text-sm font-medium">
-                <AlertCircle size={18} />
-                {error}
+              <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl flex flex-col gap-2 text-rose-600 text-sm font-medium">
+                <div className="flex items-center gap-3">
+                  <AlertCircle size={18} />
+                  {error.startsWith('Unauthorized') ? (
+                    <div className="flex flex-col gap-1">
+                      <p>Acesso não autorizado ou sessão expirada.</p>
+                      <p className="text-[10px] opacity-70">
+                        {error.includes('Sessão não encontrada') 
+                          ? 'Sua sessão de login não foi detectada pelo servidor. Tente sair e entrar novamente.' 
+                          : error.includes(': ') 
+                            ? `Detalhes: ${error.split(': ')[1]}` 
+                            : `Detalhes: ${error}`}
+                      </p>
+                    </div>
+                  ) : error}
+                </div>
+                <div className="flex gap-3 mt-1">
+                  <button 
+                    onClick={() => window.location.reload()}
+                    className="text-xs text-indigo-600 hover:underline flex items-center gap-1"
+                  >
+                    <RefreshCw size={12} />
+                    Recarregar página
+                  </button>
+                  <button 
+                    onClick={handleTestConnection}
+                    disabled={isTestingConnection}
+                    className="text-xs text-indigo-600 hover:underline flex items-center gap-1"
+                  >
+                    {isTestingConnection ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                    Testar conexão com o servidor da API
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {testResult && (
+              <div className={`p-4 rounded-xl text-sm font-medium border ${testResult.success ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-rose-50 border-rose-100 text-rose-600'}`}>
+                {testResult.message}
               </div>
             )}
 

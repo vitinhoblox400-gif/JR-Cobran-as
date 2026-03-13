@@ -151,7 +151,7 @@ export default function TemplatesPage() {
       const res = await fetch('/api/admin/seed-templates', { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
-        showToast(`Templates inicializados! (${data.created} criados, ${data.updated} atualizados)`);
+        showToast(`Templates inicializados! (${data.count} templates processados)`);
         fetchTemplates();
       } else {
         console.warn('[Templates] API seeding failed, trying client-side fallback...');
@@ -236,6 +236,20 @@ export default function TemplatesPage() {
             <div className="bg-white p-12 rounded-2xl border border-slate-100 flex flex-col items-center justify-center gap-4">
               <Loader2 className="animate-spin text-indigo-600" size={32} />
               <p className="text-slate-500">Carregando templates...</p>
+            </div>
+          ) : templates.length === 0 ? (
+            <div className="bg-white p-12 rounded-2xl border border-slate-100 flex flex-col items-center justify-center gap-4 text-center">
+              <AlertCircle className="text-slate-300" size={48} />
+              <div className="space-y-1">
+                <p className="text-slate-800 font-bold">Nenhum template encontrado</p>
+                <p className="text-slate-500 text-sm">Clique em &quot;Inicializar Padrões&quot; para criar os templates iniciais.</p>
+              </div>
+              <button 
+                onClick={() => setIsInitModalOpen(true)}
+                className="mt-4 bg-indigo-600 text-white px-6 py-2 rounded-xl font-bold hover:bg-indigo-700 transition-all"
+              >
+                Inicializar Agora
+              </button>
             </div>
           ) : templates.map((t) => (
             <motion.div 

@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
+import { getAccount } from '@/lib/supabase/account';
+import { createClient } from '@/lib/supabase/server';
+import { getWhatsAppInstance } from '@/lib/supabase/whatsapp';
 
 const API_URL = process.env.EVOLUTION_API_URL;
 const API_KEY = process.env.EVOLUTION_API_KEY;
-const INSTANCE = process.env.EVOLUTION_INSTANCE;
 
 function normalizeUrl(url: string | undefined) {
   if (!url) return '';
@@ -22,47 +24,61 @@ const headers = {
 };
 
 export async function GET() {
-  const sanitizedInstance = INSTANCE?.trim().replace(/\s+/g, '_');
+  const supabase = await createClient();
+  const { account, error: authError } = await getAccount(supabase);
+  if (!account) {
+    return NextResponse.json({ 
+      error: 'Unauthorized', 
+      details: authError || 'No account associated with user' 
+    }, { status: 401 });
+  }
 
-  console.log('--- WHATSAPP STATUS CHECK ---');
-  console.log('Base URL:', baseUrl);
-  console.log('Instance:', sanitizedInstance);
+  const accountId = account.id;
 
-  if (!baseUrl || !sanitizedInstance || !API_KEY) {
-    console.error('Missing Evolution API credentials. BaseURL:', baseUrl, 'Instance:', sanitizedInstance);
-    return NextResponse.json({ error: 'Evolution API credentials missing or invalid' }, { status: 500 });
+  // Get or create instance name
+  const instanceName = await getWhatsAppInstance(supabase, accountId);
+
+  if (!baseUrl || !instanceName || !API_KEY) {
+    return NextResponse.json({ 
+      error: 'Configurações da Evolution API ausentes ou inválidas.',
+      details: { baseUrl, instanceName, hasApiKey: !!API_KEY }
+    }, { status: 500 });
   }
 
   try {
-    const url = `${baseUrl}/instance/connectionState/${sanitizedInstance}`;
-    console.log('Calling URL:', url);
+    const url = `${baseUrl}/instance/connectionState/${instanceName}`;
     const response = await axios.get(url, { headers });
-    console.log('Evolution API Response:', JSON.stringify(response.data));
     
-    // Evolution API usually returns { instance: { state: "open" | "connecting" | "close" } }
-    // or sometimes just { state: "open" } depending on version/endpoint
     const state = response.data?.instance?.state || response.data?.state;
+    const connectionStatus = response.data?.instance?.connectionStatus || response.data?.status;
     
+    // Update database status
+    await supabase.from('whatsapp_instances').upsert({
+      account_id: accountId,
+      instance_name: instanceName,
+      status: (state === 'open' || connectionStatus === 'open') ? 'connected' : 'disconnected',
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'account_id' });
+
     return NextResponse.json({ 
-      status: state === 'open' ? 'connected' : 'disconnected',
-      state: state,
+      status: (state === 'open' || connectionStatus === 'open') ? 'connected' : 'disconnected',
+      state: state || connectionStatus,
       raw: response.data
     });
   } catch (error: any) {
-    console.error('Error fetching WhatsApp status:', error.response?.data || error.message);
-    
-    // If instance doesn't exist, it's definitely disconnected
+    console.error('[WhatsApp Status] Error:', error.response?.data || error.message);
     if (error.response?.status === 404) {
       return NextResponse.json({ 
         status: 'disconnected',
         state: 'not_found',
-        error: 'Instance not found'
+        error: 'Instância não encontrada na Evolution API.'
       });
     }
 
     return NextResponse.json({ 
       status: 'error',
-      error: error.response?.data || error.message 
+      error: 'Erro ao conectar com a Evolution API.',
+      details: error.response?.data || error.message 
     }, { status: 500 });
   }
 }

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/server';
+import { getAccount } from '@/lib/supabase/account';
+import { getWhatsAppInstance } from '@/lib/supabase/whatsapp';
 
 const API_URL = process.env.EVOLUTION_API_URL;
 const API_KEY = process.env.EVOLUTION_API_KEY;
-const INSTANCE = process.env.EVOLUTION_INSTANCE;
 
 function normalizeUrl(url: string | undefined) {
   if (!url) return '';
@@ -17,65 +18,110 @@ function normalizeUrl(url: string | undefined) {
 
 const baseUrl = normalizeUrl(API_URL);
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
-
 const headers = {
   apikey: API_KEY,
   'Content-Type': 'application/json',
 };
 
 export async function GET() {
-  const sanitizedInstance = INSTANCE?.trim().replace(/\s+/g, '_');
-  if (!baseUrl || !sanitizedInstance) {
+  const supabase = await createClient();
+  const { account, error: authError } = await getAccount(supabase);
+  if (!account) {
+    return NextResponse.json({ 
+      error: 'Unauthorized', 
+      details: authError || 'No account associated with user' 
+    }, { status: 401 });
+  }
+
+  const accountId = account.id;
+
+  // Get or create instance name for this account
+  const instanceName = await getWhatsAppInstance(supabase, accountId);
+
+  if (!baseUrl || !instanceName) {
     return NextResponse.json({ error: 'Evolution API credentials missing' }, { status: 500 });
   }
 
   try {
     // Check connection status
-    console.log(`[WhatsApp Instance] Checking status for ${sanitizedInstance} at ${baseUrl}`);
-    const response = await axios.get(`${baseUrl}/instance/connectionState/${sanitizedInstance}`, { headers });
-    const state = response.data.instance.state;
-    console.log(`[WhatsApp Instance] State: ${state}`);
-
+    console.log(`[WhatsApp Instance] Checking status for ${instanceName} at ${baseUrl}`);
+    const response = await axios.get(`${baseUrl}/instance/connectionState/${instanceName}`, { headers });
+    const state = response.data?.instance?.state || response.data?.state;
+    const connectionStatus = response.data?.instance?.connectionStatus || response.data?.status;
+    
+    const isOpen = state === 'open' || connectionStatus === 'open';
+    
     // Update database
     await supabase.from('whatsapp_instances').upsert({
-      instance_name: sanitizedInstance,
-      status: state === 'open' ? 'connected' : 'disconnected',
+      account_id: accountId,
+      instance_name: instanceName,
+      status: isOpen ? 'connected' : 'disconnected',
       updated_at: new Date().toISOString(),
-    }, { onConflict: 'instance_name' });
+    }, { onConflict: 'account_id' });
 
     return NextResponse.json(response.data);
   } catch (error: any) {
+    // If instance doesn't exist on Evolution API, it's fine, just return disconnected
+    if (error.response?.status === 404) {
+      return NextResponse.json({ instance: { state: 'disconnected' } });
+    }
     return NextResponse.json({ error: error.response?.data || error.message }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
-  const { action } = await req.json();
-  const sanitizedInstance = INSTANCE?.trim().replace(/\s+/g, '_');
+  const supabase = await createClient();
+  const { account, error: authError } = await getAccount(supabase);
+  if (!account) {
+    return NextResponse.json({ 
+      error: 'Unauthorized', 
+      details: authError || 'No account associated with user' 
+    }, { status: 401 });
+  }
 
-  if (!baseUrl || !sanitizedInstance) {
+  const accountId = account.id;
+  const body = await req.json();
+  const { action, instanceName: newInstanceName } = body;
+
+  // If we are just updating the instance name in our DB
+  if (newInstanceName) {
+    const { error } = await supabase.from('whatsapp_instances').upsert({
+      account_id: accountId,
+      instance_name: newInstanceName,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'account_id' });
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ success: true, instanceName: newInstanceName });
+  }
+
+  // Get or create instance name
+  const instanceName = await getWhatsAppInstance(supabase, accountId);
+
+  if (!baseUrl || !instanceName) {
     return NextResponse.json({ error: 'Evolution API credentials missing' }, { status: 500 });
   }
 
   try {
-    console.log(`[WhatsApp Instance] Action: ${action} for ${sanitizedInstance}`);
     if (action === 'create') {
       const response = await axios.post(`${baseUrl}/instance/create`, {
-        instanceName: sanitizedInstance,
+        instanceName: instanceName,
         token: API_KEY,
         qrcode: true,
       }, { headers });
-      console.log(`[WhatsApp Instance] Create response:`, response.data);
+      
+      await supabase.from('whatsapp_instances').upsert({
+        account_id: accountId,
+        instance_name: instanceName,
+        status: 'disconnected',
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'account_id' });
+
       return NextResponse.json(response.data);
     }
 
     if (action === 'connect') {
-      const response = await axios.get(`${baseUrl}/instance/connect/${sanitizedInstance}`, { headers });
-      console.log(`[WhatsApp Instance] Connect response:`, response.data);
+      const response = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers });
       return NextResponse.json(response.data);
     }
 
@@ -86,19 +132,34 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE() {
-  const sanitizedInstance = INSTANCE?.trim().replace(/\s+/g, '_');
-  if (!baseUrl || !sanitizedInstance) {
-    return NextResponse.json({ error: 'Evolution API credentials missing' }, { status: 500 });
+  const supabase = await createClient();
+  const { account, error: authError } = await getAccount(supabase);
+  if (!account) {
+    return NextResponse.json({ 
+      error: 'Unauthorized', 
+      details: authError || 'No account associated with user' 
+    }, { status: 401 });
+  }
+
+  const accountId = account.id;
+
+  const { data: instance } = await supabase
+    .from('whatsapp_instances')
+    .select('*')
+    .eq('account_id', accountId)
+    .single();
+
+  if (!instance) {
+    return NextResponse.json({ error: 'Instance not found' }, { status: 404 });
   }
 
   try {
-    const response = await axios.delete(`${baseUrl}/instance/logout/${sanitizedInstance}`, { headers });
+    const response = await axios.delete(`${baseUrl}/instance/logout/${instance.instance_name}`, { headers });
     
     await supabase.from('whatsapp_instances').update({
       status: 'disconnected',
-      qr_code: null,
       updated_at: new Date().toISOString(),
-    }).eq('instance_name', sanitizedInstance);
+    }).eq('account_id', accountId);
 
     return NextResponse.json(response.data);
   } catch (error: any) {

@@ -13,51 +13,32 @@ const DEFAULT_TEMPLATES = [
 
 export async function POST(req: NextRequest) {
   try {
-    let created = 0;
-    let updated = 0;
+    console.log('[Seed] Starting template initialization...');
+    
+    const { data, error } = await supabaseAdmin
+      .from('message_templates')
+      .upsert(
+        DEFAULT_TEMPLATES.map(t => ({
+          key: t.key,
+          text: t.text,
+          updated_at: new Date().toISOString()
+        })),
+        { onConflict: 'key' }
+      )
+      .select();
 
-    for (const template of DEFAULT_TEMPLATES) {
-      console.log(`[Seed] Processing template: ${template.key}`);
-      const { data: existing, error: fetchError } = await supabaseAdmin
-        .from('message_templates')
-        .select('id')
-        .eq('key', template.key)
-        .limit(1);
-
-      if (fetchError) {
-        console.error(`[Seed] Error fetching ${template.key}:`, fetchError);
-        continue;
-      }
-
-      if (existing && existing.length > 0) {
-        console.log(`[Seed] Updating existing template: ${template.key}`);
-        const { error: updateError } = await supabaseAdmin
-          .from('message_templates')
-          .update({
-            text: template.text,
-            updated_at: new Date().toISOString()
-          })
-          .eq('key', template.key);
-        
-        if (updateError) console.error(`[Seed] Update error for ${template.key}:`, updateError);
-        else updated++;
-      } else {
-        console.log(`[Seed] Inserting new template: ${template.key}`);
-        const { error: insertError } = await supabaseAdmin
-          .from('message_templates')
-          .insert({
-            key: template.key,
-            text: template.text,
-            updated_at: new Date().toISOString()
-          });
-        
-        if (insertError) console.error(`[Seed] Insert error for ${template.key}:`, insertError);
-        else created++;
-      }
+    if (error) {
+      console.error('[Seed] Error during upsert:', error);
+      throw error;
     }
 
-    return NextResponse.json({ success: true, created, updated });
+    return NextResponse.json({ 
+      success: true, 
+      count: data?.length || 0,
+      message: 'Templates inicializados com sucesso' 
+    });
   } catch (error: any) {
+    console.error('[Seed] Fatal error:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

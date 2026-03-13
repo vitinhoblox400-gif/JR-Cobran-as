@@ -2,7 +2,6 @@ import axios from 'axios';
 
 const API_URL = process.env.EVOLUTION_API_URL;
 const API_KEY = process.env.EVOLUTION_API_KEY;
-const INSTANCE = process.env.EVOLUTION_INSTANCE;
 
 function normalizeUrl(url: string | undefined) {
   if (!url) return '';
@@ -41,30 +40,32 @@ export function replaceVariables(text: string, variables: Record<string, string>
  * Envia uma mensagem de texto via Evolution API
  * @param phone Número no formato E.164 ou apenas dígitos
  * @param message Texto da mensagem
+ * @param instanceName Nome da instância (opcional, se não passado usa a global se existir)
  */
-export async function sendWhatsAppMessage(phone: string, message: string) {
+export async function sendWhatsAppMessage(phone: string, message: string, instanceName?: string) {
   const baseUrl = normalizeUrl(API_URL);
+  const targetInstance = instanceName || process.env.EVOLUTION_INSTANCE;
   
-  if (!baseUrl || !API_KEY || !INSTANCE) {
+  if (!baseUrl || !API_KEY || !targetInstance) {
     const missing = [];
     if (!baseUrl) missing.push('EVOLUTION_API_URL');
     if (!API_KEY) missing.push('EVOLUTION_API_KEY');
-    if (!INSTANCE) missing.push('EVOLUTION_INSTANCE');
+    if (!targetInstance) missing.push('INSTANCE_NAME');
     console.warn(`[WhatsApp] Missing credentials: ${missing.join(', ')}`);
     return { status: 'FAILED', error: `Configuração incompleta: faltam ${missing.join(', ')}`, response: null };
   }
 
-  const instanceName = INSTANCE.trim().replace(/\s+/g, '_');
+  const sanitizedInstance = targetInstance.trim().replace(/\s+/g, '_');
   const cleanNumber = formatPhone(phone);
 
   if (!message || message.trim() === '') {
     return { status: 'FAILED', error: 'Mensagem vazia', response: null };
   }
 
-  console.log(`[WhatsApp] Sending to ${cleanNumber} via ${baseUrl}/message/sendText/${instanceName}`);
+  console.log(`[WhatsApp] Sending to ${cleanNumber} via ${baseUrl}/message/sendText/${sanitizedInstance}`);
 
   try {
-    const url = `${baseUrl}/message/sendText/${instanceName}`;
+    const url = `${baseUrl}/message/sendText/${sanitizedInstance}`;
     
     // Payload simplificado para maior compatibilidade
     const payload = {
@@ -94,7 +95,7 @@ export async function sendWhatsAppMessage(phone: string, message: string) {
     if (error.response?.status === 400) {
       console.log('[WhatsApp] Attempting alternative payload format...');
       try {
-        const altUrl = `${baseUrl}/message/sendText/${instanceName}`;
+        const altUrl = `${baseUrl}/message/sendText/${sanitizedInstance}`;
         const altPayload = {
           number: cleanNumber,
           textMessage: {
