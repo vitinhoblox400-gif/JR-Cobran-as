@@ -19,6 +19,14 @@ export async function POST(req: NextRequest) {
       baseUrl = 'https://' + baseUrl;
     }
     
+    if (baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1')) {
+      return NextResponse.json({ 
+        success: false,
+        error: 'URL configurada como localhost.',
+        details: 'No ambiente de produção (Vercel), você deve usar uma URL pública para a Evolution API.'
+      }, { status: 400 });
+    }
+    
     try {
       // Try to fetch instances to test connection
       const response = await axios.get(`${baseUrl}/instance/fetchInstances`, {

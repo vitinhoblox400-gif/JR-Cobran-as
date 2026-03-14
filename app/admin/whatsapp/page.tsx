@@ -17,12 +17,14 @@ import { motion, AnimatePresence } from 'motion/react';
 import Image from 'next/image';
 
 export default function WhatsAppPage() {
-  const [status, setStatus] = useState<string>('loading'); // loading, connected, disconnected, qr_pending
+  const [status, setStatus] = useState<string>('loading'); // loading, connected, disconnected, qr_pending, error
   const [loading, setLoading] = useState(true);
   const [qrCode, setQrCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [loadingStep, setLoadingStep] = useState<string>('Iniciando...');
+  const [isResetting, setIsResetting] = useState(false);
 
   async function handleTestConnection() {
     setIsTestingConnection(true);
@@ -59,14 +61,14 @@ export default function WhatsAppPage() {
   const [isFetching, setIsFetching] = useState(false);
 
   const fetchQrCode = useCallback(async (retry = 0) => {
-    // Don't set isFetching here because it's called from fetchStatus which already sets it
+    setLoadingStep('Gerando QR Code...');
     try {
       console.log(`[WhatsApp Page] Fetching QR Code (attempt ${retry + 1})...`);
       const res = await fetch('/api/whatsapp/connect');
       
+      const data = await res.json().catch(() => ({}));
+
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        
         // Retry on transient errors
         if ((res.status === 504 || res.status === 502 || res.status === 500) && retry < 2) {
           console.log('[WhatsApp Page] Transient error fetching QR, retrying...');
@@ -75,11 +77,10 @@ export default function WhatsAppPage() {
         }
 
         setError(data.error || data.message || `Erro ao gerar QR Code (${res.status})`);
+        setStatus('error');
         return;
       }
 
-      const data = await res.json();
-      
       if (data.instanceName) {
         setInstanceName(data.instanceName);
         setNewInstanceName(data.instanceName);
@@ -88,19 +89,23 @@ export default function WhatsAppPage() {
       if (data.status === 'connected') {
         setStatus('connected');
         setQrCode(null);
+        setError(null);
       } else if (data.qrcode) {
         setQrCode(data.qrcode);
         setStatus('qr_ready');
+        setError(null);
       } else if (data.status === 'pending') {
         setStatus('pending');
         setQrCode(null);
         
         // If pending, retry a few times
-        if (retry < 5) {
+        if (retry < 8) {
+          setLoadingStep(`Aguardando Evolution API (${retry + 1}/8)...`);
           console.log('[WhatsApp Page] QR Code pending, retrying in 3s...');
           setTimeout(() => fetchQrCode(retry + 1), 3000);
         } else {
-          setError(data.message || 'Instância demorando muito para gerar o QR Code. Tente atualizar a página.');
+          setError(data.message || 'A Evolution API está demorando para responder. Tente resetar a instância.');
+          setStatus('error');
         }
       } else {
         setStatus('disconnected');
@@ -114,27 +119,33 @@ export default function WhatsAppPage() {
       }
       
       setError(`Erro de rede ao gerar QR Code: ${err.message}`);
+      setStatus('error');
     }
   }, []);
 
   const fetchStatus = useCallback(async (showLoading = true, retryCount = 0) => {
     if (isFetching && retryCount === 0) return;
-    if (showLoading) setLoading(true);
+    if (showLoading) {
+      setLoading(true);
+      setLoadingStep('Verificando conexão...');
+    }
     setIsFetching(true);
-    setError(null);
+    
+    // Only clear error if it's not a background poll or if we want to force a fresh start
+    if (showLoading) setError(null);
 
     try {
       console.log(`[WhatsApp Page] Fetching status (attempt ${retryCount + 1})...`);
       const res = await fetch('/api/whatsapp/status');
       
+      const data = await res.json().catch(() => ({}));
+
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        
         // If it's a 504 or 502, it might be a transient proxy error, retry once
         if ((res.status === 504 || res.status === 502 || res.status === 500) && retryCount < 1) {
           console.log('[WhatsApp Page] Transient error, retrying...');
           setIsFetching(false);
-          setTimeout(() => fetchStatus(showLoading, retryCount + 1), 1000);
+          setTimeout(() => fetchStatus(showLoading, retryCount + 1), 1500);
           return;
         }
 
@@ -143,8 +154,6 @@ export default function WhatsAppPage() {
         return;
       }
 
-      const data = await res.json();
-      
       if (data.instanceName) {
         setInstanceName(data.instanceName);
         setNewInstanceName(data.instanceName);
@@ -153,6 +162,7 @@ export default function WhatsAppPage() {
       if (data.status === 'connected') {
         setStatus('connected');
         setQrCode(null);
+        setError(null);
       } else {
         setStatus('disconnected');
         // If we are disconnected, always try to get a fresh QR code if we don't have one
@@ -169,7 +179,7 @@ export default function WhatsAppPage() {
       if (retryCount < 1) {
         console.log('[WhatsApp Page] Network error, retrying...');
         setIsFetching(false);
-        setTimeout(() => fetchStatus(showLoading, retryCount + 1), 1000);
+        setTimeout(() => fetchStatus(showLoading, retryCount + 1), 1500);
         return;
       }
 
@@ -235,22 +245,26 @@ export default function WhatsAppPage() {
     return () => clearInterval(interval);
   }, [status, fetchStatus]);
 
-  async function handleDisconnect() {
-    if (!confirm('Tem certeza que deseja desconectar o WhatsApp?')) return;
-    setIsDisconnecting(true);
+  async function handleResetInstance() {
+    if (!confirm('Isso irá deletar e recriar sua instância na Evolution API. Deseja continuar?')) return;
+    setIsResetting(true);
+    setError(null);
     try {
       const res = await fetch('/api/whatsapp/instance', { method: 'DELETE' });
       if (res.ok) {
-        setStatus('disconnected');
+        setStatus('loading');
         setQrCode(null);
-        fetchStatus();
+        setLoadingStep('Recriando instância...');
+        // Wait a bit for the server to process the deletion
+        setTimeout(() => fetchStatus(true), 2000);
       } else {
-        setError('Erro ao desconectar.');
+        const data = await res.json();
+        setError(data.error || 'Erro ao resetar instância.');
       }
     } catch (err) {
-      setError('Erro de conexão.');
+      setError('Erro de conexão ao resetar.');
     } finally {
-      setIsDisconnecting(false);
+      setIsResetting(false);
     }
   }
 
@@ -403,12 +417,22 @@ export default function WhatsAppPage() {
               </div>
               {isConnected && (
                 <button 
-                  disabled={isDisconnecting}
-                  onClick={handleDisconnect}
+                  disabled={isResetting}
+                  onClick={handleResetInstance}
                   className="flex items-center gap-2 px-4 py-2 text-rose-600 hover:bg-rose-50 rounded-xl text-sm font-bold transition-all disabled:opacity-50"
                 >
-                  {isDisconnecting ? <Loader2 size={18} className="animate-spin" /> : <LogOut size={18} />}
+                  {isResetting ? <Loader2 size={18} className="animate-spin" /> : <LogOut size={18} />}
                   Desconectar WhatsApp
+                </button>
+              )}
+              {!isConnected && (
+                <button 
+                  disabled={isResetting}
+                  onClick={handleResetInstance}
+                  className="flex items-center gap-2 px-4 py-2 text-indigo-600 hover:bg-indigo-50 rounded-xl text-sm font-bold transition-all disabled:opacity-50"
+                >
+                  {isResetting ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
+                  Resetar Instância
                 </button>
               )}
             </div>
@@ -482,7 +506,10 @@ export default function WhatsAppPage() {
                 className="space-y-4"
               >
                 <Loader2 size={48} className="animate-spin text-indigo-600 mx-auto" />
-                <p className="text-sm text-slate-500 font-medium">Gerando QR Code...</p>
+                <div className="space-y-1">
+                  <p className="text-sm text-slate-500 font-medium">{loadingStep}</p>
+                  {status === 'pending' && <p className="text-[10px] text-slate-400">A Evolution API está processando sua requisição...</p>}
+                </div>
               </motion.div>
             )}
           </AnimatePresence>
