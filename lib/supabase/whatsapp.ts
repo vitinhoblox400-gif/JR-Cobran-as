@@ -8,8 +8,8 @@ export async function getWhatsAppInstance(supabase: SupabaseClient, accountId: s
     .single();
 
   if (!instance) {
-    const defaultName = `inst-${accountId.substring(0, 8)}`;
-    return defaultName;
+    // Force the instance name to 'whatsapp' as requested by the user
+    return 'whatsapp';
   }
 
   return instance.instance_name;

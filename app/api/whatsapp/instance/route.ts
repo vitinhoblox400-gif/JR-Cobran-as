@@ -43,22 +43,32 @@ export async function GET() {
   }
 
   try {
-    // Check connection status
-    console.log(`[WhatsApp Instance] Checking status for ${instanceName} at ${baseUrl}`);
-    const response = await axios.get(`${baseUrl}/instance/connectionState/${instanceName}`, { headers, timeout: 5000 });
-    const state = response.data?.instance?.state || response.data?.state;
-    const connectionStatus = response.data?.instance?.connectionStatus || response.data?.status;
-    
-    const isOpen = state === 'open' || connectionStatus === 'open';
-    
-    // Update database
-    await supabase.from('whatsapp_instances').upsert({
-      account_id: accountId,
-      instance_name: instanceName,
-      status: isOpen ? 'connected' : 'disconnected',
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'account_id' });
+    // 1. Fetch all instances to see if any is already connected
+    let allInstances: any[] = [];
+    try {
+      const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 5000 });
+      allInstances = Array.isArray(fetchRes.data) ? fetchRes.data : (fetchRes.data?.instances || []);
+    } catch (fetchErr: any) {
+      console.error('[WhatsApp Instance] Error fetching instances list:', fetchErr.message);
+    }
 
+    // 2. Look for an 'open' instance first
+    const connectedInstance = allInstances.find((i: any) => 
+      (i.status === 'open' || i.connectionStatus === 'open' || i.state === 'open' || i.instance?.state === 'open')
+    );
+
+    if (connectedInstance) {
+      const foundName = connectedInstance.instanceName || connectedInstance.name;
+      return NextResponse.json({ 
+        instance: { 
+          state: 'open',
+          instanceName: foundName
+        } 
+      });
+    }
+
+    // 3. Fallback to checking the specific instanceName
+    const response = await axios.get(`${baseUrl}/instance/connectionState/${instanceName}`, { headers, timeout: 5000 });
     return NextResponse.json(response.data);
   } catch (error: any) {
     // If instance doesn't exist on Evolution API, it's fine, just return disconnected
@@ -187,26 +197,19 @@ export async function DELETE() {
 
   const accountId = account.id;
 
-  const { data: instance } = await supabase
-    .from('whatsapp_instances')
-    .select('*')
-    .eq('account_id', accountId)
-    .single();
-
-  if (!instance) {
-    return NextResponse.json({ error: 'Instance not found' }, { status: 404 });
-  }
+  // Get or create instance name for this account
+  const instanceName = await getWhatsAppInstance(supabase, accountId);
 
   try {
     // Try logout first
     try {
-      await axios.delete(`${baseUrl}/instance/logout/${instance.instance_name}`, { headers, timeout: 5000 });
+      await axios.delete(`${baseUrl}/instance/logout/${instanceName}`, { headers, timeout: 5000 });
     } catch (e) {
       console.warn('[WhatsApp Instance] Logout failed, trying delete anyway');
     }
     
     // Then delete instance from Evolution
-    const response = await axios.delete(`${baseUrl}/instance/delete/${instance.instance_name}`, { headers, timeout: 5000 });
+    const response = await axios.delete(`${baseUrl}/instance/delete/${instanceName}`, { headers, timeout: 5000 });
     
     await supabase.from('whatsapp_instances').update({
       status: 'disconnected',

@@ -56,7 +56,7 @@ export async function GET() {
       
       console.error('[WhatsApp Connect] Missing credentials:', { baseUrl, instanceName, hasApiKey: !!API_KEY });
       return NextResponse.json({ 
-        error: `Configurações da Evolution API ausentes: ${missing.join(', ')}`,
+        error: `Configurações DA Evolution API ausentes: ${missing.join(', ')}`,
         details: { baseUrl, instanceName, hasApiKey: !!API_KEY },
         help: 'Verifique as variáveis de ambiente na Vercel.'
       }, { status: 500 });
@@ -71,104 +71,81 @@ export async function GET() {
     }
 
     try {
-      console.log(`[WhatsApp Connect] Checking state for ${instanceName} at ${baseUrl}`);
-      // 1. Check if instance exists and its status
-      let state = '';
-      let instanceExists = false;
+      console.log(`[WhatsApp Connect] Checking all instances at ${baseUrl}...`);
       
+      // 1. Fetch all instances to see if any is already connected
+      let allInstances: any[] = [];
       try {
-        const statusUrl = `${baseUrl}/instance/connectionState/${instanceName}`;
-        const statusRes = await axios.get(statusUrl, { headers, timeout: 5000 });
-        state = statusRes.data?.instance?.state || statusRes.data?.state;
-        const connectionStatus = statusRes.data?.instance?.connectionStatus || statusRes.data?.status;
-        
-        if (state === 'open' || connectionStatus === 'open') {
-          state = 'open';
-        }
-        
-        instanceExists = true;
-        console.log(`[WhatsApp Connect] Current state: ${state}`);
-      } catch (e: any) {
-        if (e.response?.status === 404) {
-          console.log(`[WhatsApp Connect] Instance ${instanceName} not found via connectionState`);
-          instanceExists = false;
-        } else {
-          console.error('[WhatsApp Connect] Error checking state:', e.response?.data || e.message);
-          throw e;
-        }
+        const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 5000 });
+        allInstances = Array.isArray(fetchRes.data) ? fetchRes.data : (fetchRes.data?.instances || []);
+      } catch (fetchErr: any) {
+        console.error('[WhatsApp Connect] Error fetching instances list:', fetchErr.message);
       }
 
-      // If not found via connectionState, double check via fetchInstances to be sure
-      if (!instanceExists) {
-        try {
-          const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 5000 });
-          const instances = Array.isArray(fetchRes.data) ? fetchRes.data : (fetchRes.data?.instances || []);
-          const found = instances.find((i: any) => i.instanceName === instanceName || i.name === instanceName);
-          if (found) {
-            instanceExists = true;
-            state = found.status || found.connectionStatus || 'close';
-            console.log(`[WhatsApp Connect] Instance found via fetchInstances: ${state}`);
-          }
-        } catch (e) {
-          console.warn('[WhatsApp Connect] Failed to fetch all instances for verification');
-        }
+      // 2. Look for an 'open' instance first
+      const connectedInstance = allInstances.find((i: any) => 
+        (i.status === 'open' || i.connectionStatus === 'open' || i.state === 'open' || i.instance?.state === 'open')
+      );
+
+      if (connectedInstance) {
+        const foundName = connectedInstance.instanceName || connectedInstance.name;
+        console.log(`[WhatsApp Connect] Found connected instance: ${foundName}`);
+        
+        // Update database with the found instance name
+        await supabase.from('whatsapp_instances').upsert({
+          account_id: accountId,
+          instance_name: foundName,
+          status: 'connected',
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'account_id' });
+
+        return NextResponse.json({ 
+          status: 'connected', 
+          instanceName: foundName 
+        });
       }
 
-      // 2. Create instance if not found
-      if (!instanceExists) {
-        console.log(`[WhatsApp Connect] Creating instance ${instanceName}...`);
-        
-        const tryCreate = async (payload: any) => {
-          try {
-            console.log(`[WhatsApp Connect] Attempting creation with payload:`, JSON.stringify(payload));
-            return await axios.post(`${baseUrl}/instance/create`, payload, { headers, timeout: 7000 });
-          } catch (e: any) {
-            console.error(`[WhatsApp Connect] Creation attempt failed:`, e.response?.data || e.message);
-            throw e;
-          }
-        };
+      // 3. If no connected instance, look for 'whatsapp' specifically
+      const whatsappInstance = allInstances.find((i: any) => 
+        (i.instanceName || i.name) === 'whatsapp'
+      );
 
+      let instanceExists = !!whatsappInstance;
+      let state = whatsappInstance ? (whatsappInstance.status || whatsappInstance.connectionStatus || whatsappInstance.instance?.state || 'close') : 'not_found';
+
+      // 4. Create instance if it doesn't exist
+      if (!instanceExists) {
+        console.log(`[WhatsApp Connect] Creating instance: whatsapp`);
         try {
-          // Attempt 1: Simple payload
-          await tryCreate({
-            instanceName: instanceName,
+          await axios.post(`${baseUrl}/instance/create`, {
+            instanceName: 'whatsapp',
             qrcode: true
-          });
-          state = 'close';
+          }, { headers, timeout: 10000 });
+          console.log(`[WhatsApp Connect] Instance whatsapp created successfully.`);
+          instanceExists = true;
         } catch (createError: any) {
-          const errorMsg = JSON.stringify(createError.response?.data || {}).toLowerCase();
-          if (errorMsg.includes('already exists') || errorMsg.includes('exists')) {
-            console.log('[WhatsApp Connect] Instance already exists, proceeding...');
-            state = 'close';
+          const errorData = createError.response?.data;
+          const errorMsg = JSON.stringify(errorData || {}).toLowerCase();
+          
+          if (errorMsg.includes('already exists') || errorMsg.includes('exists') || createError.response?.status === 400) {
+            console.log('[WhatsApp Connect] Instance already exists on server, continuing...');
+            instanceExists = true;
           } else {
+            console.error('[WhatsApp Connect] Failed to create instance:', errorData || createError.message);
             return NextResponse.json({ 
-              error: 'Não foi possível criar a instância na Evolution API.',
-              details: createError.response?.data || createError.message,
-              help: 'Verifique se a URL e a API Key da Evolution estão corretas e se o servidor está online.'
+              error: 'Não foi possível criar ou localizar a instância na Evolution API.',
+              details: errorData || createError.message,
+              help: 'Verifique se o servidor da Evolution API está online e se a API Key está correta.'
             }, { status: 500 });
           }
         }
-
-        if (state === 'close') {
-          await supabase.from('whatsapp_instances').upsert({
-            account_id: accountId,
-            instance_name: instanceName,
-            status: 'disconnected',
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'account_id' });
-        }
       }
 
-      if (state === 'open') {
-        return NextResponse.json({ status: 'connected', message: 'Already connected', instanceName });
-      }
-
-      // 3. Get QR Code
+      // 5. Get QR Code
       try {
-        console.log(`[WhatsApp Connect] Requesting QR Code for ${instanceName}...`);
-        const connectRes = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers, timeout: 7000 });
-
-        // Try multiple possible locations for the QR code
+        console.log(`[WhatsApp Connect] Fetching QR Code for whatsapp...`);
+        const connectRes = await axios.get(`${baseUrl}/instance/connect/whatsapp`, { headers, timeout: 10000 });
+        
         const qrcode = 
           connectRes.data?.base64 || 
           connectRes.data?.qrcode?.base64 || 
@@ -177,33 +154,38 @@ export async function GET() {
           (typeof connectRes.data === 'string' && connectRes.data.startsWith('data:image') ? connectRes.data : null);
 
         if (qrcode) {
-          console.log(`[WhatsApp Connect] QR Code found!`);
           return NextResponse.json({ 
             status: 'qr_ready', 
             qrcode: qrcode,
-            instanceName
+            instanceName: 'whatsapp'
           });
         }
 
-        console.log(`[WhatsApp Connect] QR Code not in response, data:`, JSON.stringify(connectRes.data));
+        // Check if already connected in the connect response
+        if (connectRes.data?.status === 'open' || connectRes.data?.instance?.state === 'open') {
+          return NextResponse.json({ status: 'connected', instanceName: 'whatsapp' });
+        }
+
         return NextResponse.json({ 
           status: 'pending', 
-          message: 'QR Code ainda não disponível. A Evolution API está processando a conexão.',
-          instanceName,
-          raw: connectRes.data 
+          message: 'Aguardando geração do QR Code pela Evolution API...',
+          instanceName: 'whatsapp',
+          debug: connectRes.data
         });
-      } catch (connectError: any) {
-        if (connectError.response?.status === 400) {
-          return NextResponse.json({ 
-            status: 'pending', 
-            message: 'Instância em processamento ou já conectando',
-            instanceName,
-            details: connectError.response?.data
-          });
+      } catch (connectErr: any) {
+        console.error('[WhatsApp Connect] Error fetching QR Code:', connectErr.response?.data || connectErr.message);
+        
+        // If it says already connected, return connected
+        const errData = connectErr.response?.data;
+        if (JSON.stringify(errData || {}).toLowerCase().includes('already connected')) {
+          return NextResponse.json({ status: 'connected', instanceName: 'whatsapp' });
         }
-        throw connectError;
-      }
 
+        return NextResponse.json({ 
+          error: 'Erro ao solicitar QR Code.',
+          details: errData || connectErr.message
+        }, { status: 500 });
+      }
     } catch (error: any) {
       const errorData = error.response?.data || error.message;
       return NextResponse.json({ 

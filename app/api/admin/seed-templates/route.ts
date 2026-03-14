@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/server';
+import { getAccount } from '@/lib/supabase/account';
 
 const DEFAULT_TEMPLATES = [
   { key: 'before_due', text: 'Olá {{nome}}, passando para lembrar que sua cobrança de {{descricao}} no valor de R$ {{valor}} vence em {{data_vencimento}}.' },
@@ -15,22 +17,32 @@ const DEFAULT_TEMPLATES = [
 
 export async function POST(req: NextRequest) {
   try {
+    const supabase = await createClient();
+    const { account } = await getAccount(supabase);
+    
+    if (!account) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const accountId = account.id;
+
     if (!process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY.includes('placeholder')) {
       console.error('[Seed] SUPABASE_SERVICE_ROLE_KEY is missing or placeholder');
       return NextResponse.json({ error: 'Configuração do servidor incompleta (Service Role Key)' }, { status: 500 });
     }
 
-    console.log('[Seed] Starting template initialization...');
+    console.log(`[Seed] Starting template initialization for account ${accountId}...`);
     
     const { data, error } = await supabaseAdmin
       .from('message_templates')
       .upsert(
         DEFAULT_TEMPLATES.map(t => ({
+          account_id: accountId,
           key: t.key,
           text: t.text,
           updated_at: new Date().toISOString()
         })),
-        { onConflict: 'key' }
+        { onConflict: 'account_id,key' }
       )
       .select();
 
