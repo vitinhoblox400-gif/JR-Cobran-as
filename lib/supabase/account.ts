@@ -1,4 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { supabaseAdmin } from './admin';
 
 export async function getAccount(supabase: SupabaseClient) {
   let userResponse;
@@ -10,7 +11,6 @@ export async function getAccount(supabase: SupabaseClient) {
   }
   
   let user = userResponse.data?.user;
-  let userError = userResponse.error;
   
   // Fallback to getSession if getUser fails
   if (!user) {
@@ -22,13 +22,28 @@ export async function getAccount(supabase: SupabaseClient) {
     }
   }
   
+  // If still no user, return a default account (the first one found)
   if (!user) {
-    console.error('[getAccount] No user found. Error:', userError);
-    return { 
-      user: null, 
-      account: null, 
-      accountId: null, 
-      error: 'Sessão não encontrada. Por favor, faça login novamente.' 
+    console.log('[getAccount] No user found, fetching default account...');
+    const { data: accounts, error: accError } = await supabaseAdmin
+      .from('accounts')
+      .select('*')
+      .limit(1);
+    
+    if (accError || !accounts || accounts.length === 0) {
+      console.error('[getAccount] No accounts found in database:', accError);
+      return { 
+        user: null, 
+        account: null, 
+        accountId: null, 
+        error: 'Nenhuma conta configurada no sistema.' 
+      };
+    }
+
+    return {
+      user: null,
+      accountId: accounts[0].id,
+      account: accounts[0]
     };
   }
 

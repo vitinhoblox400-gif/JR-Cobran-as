@@ -27,34 +27,37 @@ export default function Dashboard() {
 
   useEffect(() => {
     async function fetchStats() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      setLoading(true);
+      try {
+        const [
+          { count: customersCount },
+          { data: invoices },
+          { data: recentLogs },
+          { data: upcoming }
+        ] = await Promise.all([
+          supabase.from('customers').select('*', { count: 'exact', head: true }),
+          supabase.from('invoices').select('amount, status'),
+          supabase.from('message_logs').select('*, customers(name)').order('created_at', { ascending: false }).limit(5),
+          supabase.from('invoices').select('*, customers(name)').eq('status', 'pending').order('due_date', { ascending: true }).limit(5)
+        ]);
 
-      const [
-        { count: customersCount },
-        { data: invoices },
-        { data: recentLogs },
-        { data: upcoming }
-      ] = await Promise.all([
-        supabase.from('customers').select('*', { count: 'exact', head: true }),
-        supabase.from('invoices').select('amount, status'),
-        supabase.from('message_logs').select('*, customers(name)').order('created_at', { ascending: false }).limit(5),
-        supabase.from('invoices').select('*, customers(name)').eq('status', 'pending').order('due_date', { ascending: true }).limit(5)
-      ]);
+        const pending = invoices?.filter(i => i.status === 'pending') || [];
+        const paid = invoices?.filter(i => i.status === 'paid') || [];
+        const total = paid.reduce((acc, curr) => acc + Number(curr.amount), 0);
 
-      const pending = invoices?.filter(i => i.status === 'pending') || [];
-      const paid = invoices?.filter(i => i.status === 'paid') || [];
-      const total = paid.reduce((acc, curr) => acc + Number(curr.amount), 0);
-
-      setStats({
-        totalCustomers: customersCount || 0,
-        pendingInvoices: pending.length,
-        paidInvoices: paid.length,
-        totalAmount: total,
-      });
-      setRecentActivity(recentLogs || []);
-      setUpcomingDue(upcoming || []);
-      setLoading(false);
+        setStats({
+          totalCustomers: customersCount || 0,
+          pendingInvoices: pending.length,
+          paidInvoices: paid.length,
+          totalAmount: total,
+        });
+        setRecentActivity(recentLogs || []);
+        setUpcomingDue(upcoming || []);
+      } catch (error) {
+        console.error('Error fetching stats:', error);
+      } finally {
+        setLoading(false);
+      }
     }
 
     fetchStats();

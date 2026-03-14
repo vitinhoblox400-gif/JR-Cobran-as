@@ -64,10 +64,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="p-4 border-t border-slate-100">
           <Link
             href="/"
-            className="flex items-center gap-3 px-4 py-3 text-slate-600 hover:bg-red-50 hover:text-red-600 rounded-xl transition-all"
+            className="flex items-center gap-3 px-4 py-3 text-slate-600 hover:bg-slate-50 rounded-xl transition-all"
           >
             <LogOut size={20} />
-            Sair
+            Voltar ao Início
           </Link>
         </div>
       </aside>

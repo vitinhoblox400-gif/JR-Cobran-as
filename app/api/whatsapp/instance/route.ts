@@ -45,7 +45,7 @@ export async function GET() {
   try {
     // Check connection status
     console.log(`[WhatsApp Instance] Checking status for ${instanceName} at ${baseUrl}`);
-    const response = await axios.get(`${baseUrl}/instance/connectionState/${instanceName}`, { headers });
+    const response = await axios.get(`${baseUrl}/instance/connectionState/${instanceName}`, { headers, timeout: 10000 });
     const state = response.data?.instance?.state || response.data?.state;
     const connectionStatus = response.data?.instance?.connectionStatus || response.data?.status;
     
@@ -104,24 +104,68 @@ export async function POST(req: NextRequest) {
 
   try {
     if (action === 'create') {
-      const response = await axios.post(`${baseUrl}/instance/create`, {
-        instanceName: instanceName,
-        token: API_KEY,
-        qrcode: true,
-      }, { headers });
-      
-      await supabase.from('whatsapp_instances').upsert({
-        account_id: accountId,
-        instance_name: instanceName,
-        status: 'disconnected',
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'account_id' });
+      const tryCreate = async (payload: any) => {
+        try {
+          console.log(`[WhatsApp Instance] Attempting creation with payload:`, JSON.stringify(payload));
+          return await axios.post(`${baseUrl}/instance/create`, payload, { headers, timeout: 10000 });
+        } catch (e: any) {
+          console.error(`[WhatsApp Instance] Creation attempt failed:`, e.response?.data || e.message);
+          throw e;
+        }
+      };
 
-      return NextResponse.json(response.data);
+      try {
+        // Attempt 1: Standard payload with token and integration
+        const token = Math.random().toString(36).substring(2, 15);
+        const response = await tryCreate({
+          instanceName: instanceName,
+          token: token,
+          qrcode: true,
+          integration: 'WHATSAPP-BAILEYS'
+        });
+        
+        await supabase.from('whatsapp_instances').upsert({
+          account_id: accountId,
+          instance_name: instanceName,
+          status: 'disconnected',
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'account_id' });
+
+        return NextResponse.json(response.data);
+      } catch (createError: any) {
+        // Attempt 2: Without integration
+        try {
+          console.log('[WhatsApp Instance] Retrying without integration...');
+          const token = Math.random().toString(36).substring(2, 15);
+          const response = await tryCreate({
+            instanceName: instanceName,
+            token: token,
+            qrcode: true
+          });
+          return NextResponse.json(response.data);
+        } catch (retry1Error: any) {
+          // Attempt 3: Without token
+          try {
+            console.log('[WhatsApp Instance] Retrying without token...');
+            const response = await tryCreate({
+              instanceName: instanceName,
+              qrcode: true
+            });
+            return NextResponse.json(response.data);
+          } catch (retry2Error: any) {
+            // Check if it already exists
+            const errorMsg = JSON.stringify(retry2Error.response?.data || {}).toLowerCase();
+            if (errorMsg.includes('already exists') || errorMsg.includes('exists')) {
+              return NextResponse.json({ success: true, message: 'Instance already exists' });
+            }
+            throw retry2Error;
+          }
+        }
+      }
     }
 
     if (action === 'connect') {
-      const response = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers });
+      const response = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers, timeout: 10000 });
       return NextResponse.json(response.data);
     }
 
@@ -154,7 +198,7 @@ export async function DELETE() {
   }
 
   try {
-    const response = await axios.delete(`${baseUrl}/instance/logout/${instance.instance_name}`, { headers });
+    const response = await axios.delete(`${baseUrl}/instance/logout/${instance.instance_name}`, { headers, timeout: 10000 });
     
     await supabase.from('whatsapp_instances').update({
       status: 'disconnected',

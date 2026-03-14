@@ -74,15 +74,24 @@ export default function WhatsAppPage() {
     }
   };
 
+  const [isFetching, setIsFetching] = useState(false);
+
   const fetchQrCode = useCallback(async () => {
+    if (isFetching) return;
+    setIsFetching(true);
     try {
       console.log('[WhatsApp Page] Fetching QR Code...');
       const res = await fetch('/api/whatsapp/connect');
       
-      if (res.status === 401) {
-        const data = await res.json();
-        setError(`Unauthorized: ${data.details || 'Sessão expirada'}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          setError(`Erro de acesso: ${data.details || 'Verifique a configuração'}`);
+        } else {
+          setError(data.error || data.message || `Erro do servidor (${res.status})`);
+        }
         setLoading(false);
+        setIsFetching(false);
         return;
       }
 
@@ -93,7 +102,7 @@ export default function WhatsAppPage() {
         setQrCode(null);
       } else if (data.qrcode) {
         setQrCode(data.qrcode);
-        setStatus('qr_pending');
+        setStatus('qr_ready');
       } else if (data.status === 'pending') {
         setStatus('pending');
         setQrCode(null);
@@ -102,24 +111,33 @@ export default function WhatsAppPage() {
         setStatus('disconnected');
         if (data.error) setError(data.error);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('[WhatsApp Page] Error fetching QR Code:', err);
-      setError('Erro ao gerar QR Code.');
+      setError(`Erro de rede: ${err.message || 'Não foi possível alcançar o servidor'}`);
+    } finally {
+      setIsFetching(false);
     }
-  }, []);
+  }, [isFetching]);
 
   const fetchStatus = useCallback(async (showLoading = true) => {
+    if (isFetching) return;
     if (showLoading) setLoading(true);
+    setIsFetching(true);
     setError(null);
     try {
       console.log('[WhatsApp Page] Fetching status...');
       const res = await fetch('/api/whatsapp/status');
       
-      if (res.status === 401) {
-        const data = await res.json();
-        setError(`Unauthorized: ${data.details || 'Sessão expirada'}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          setError(`Erro de acesso: ${data.details || 'Verifique a configuração'}`);
+        } else {
+          setError(data.error || data.message || `Erro do servidor (${res.status})`);
+        }
         setStatus('error');
         setLoading(false);
+        setIsFetching(false);
         return;
       }
 
@@ -133,23 +151,27 @@ export default function WhatsAppPage() {
       if (data.status === 'connected') {
         setStatus('connected');
         setQrCode(null);
+        setIsFetching(false);
       } else {
         // If it was connected before, or if we don't have a QR code yet, fetch it
         if (status === 'connected' || status === 'loading' || !qrCode) {
           setStatus('disconnected');
+          setIsFetching(false);
           fetchQrCode();
         } else {
-          setStatus('qr_pending');
+          setStatus('qr_ready');
+          setIsFetching(false);
         }
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('[WhatsApp Page] Error fetching status:', err);
-      setError('Erro ao buscar status da instância.');
+      setError(`Erro de rede: ${err.message || 'Não foi possível alcançar o servidor'}`);
       setStatus('error');
+      setIsFetching(false);
     } finally {
       if (showLoading) setLoading(false);
     }
-  }, [status, qrCode, fetchQrCode]);
+  }, [status, qrCode, fetchQrCode, isFetching]);
 
   async function handleUpdateInstanceName() {
     if (!newInstanceName.trim()) return;
@@ -178,12 +200,12 @@ export default function WhatsAppPage() {
   useEffect(() => {
     fetchStatus();
     
-    // Poll status every 10 seconds if not connected
+    // Poll status every 15 seconds if not connected
     const interval = setInterval(() => {
       if (status !== 'connected') {
         fetchStatus(false);
       }
-    }, 10000);
+    }, 15000);
     
     return () => clearInterval(interval);
   }, [status, fetchStatus]);
@@ -316,18 +338,12 @@ export default function WhatsAppPage() {
               <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl flex flex-col gap-2 text-rose-600 text-sm font-medium">
                 <div className="flex items-center gap-3">
                   <AlertCircle size={18} />
-                  {error.startsWith('Unauthorized') ? (
-                    <div className="flex flex-col gap-1">
-                      <p>Acesso não autorizado ou sessão expirada.</p>
-                      <p className="text-[10px] opacity-70">
-                        {error.includes('Sessão não encontrada') 
-                          ? 'Sua sessão de login não foi detectada pelo servidor. Tente sair e entrar novamente.' 
-                          : error.includes(': ') 
-                            ? `Detalhes: ${error.split(': ')[1]}` 
-                            : `Detalhes: ${error}`}
-                      </p>
-                    </div>
-                  ) : error}
+                  <div className="flex flex-col gap-1">
+                    <p>{error}</p>
+                    <p className="text-[10px] opacity-70">
+                      Verifique se as variáveis de ambiente do Supabase e Evolution API estão configuradas corretamente.
+                    </p>
+                  </div>
                 </div>
                 <div className="flex gap-3 mt-1">
                   <button 
