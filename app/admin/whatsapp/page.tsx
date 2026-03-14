@@ -58,14 +58,22 @@ export default function WhatsAppPage() {
   const [isLoadingInstances, setIsLoadingInstances] = useState(false);
   const [isFetching, setIsFetching] = useState(false);
 
-  const fetchQrCode = useCallback(async () => {
+  const fetchQrCode = useCallback(async (retry = 0) => {
     // Don't set isFetching here because it's called from fetchStatus which already sets it
     try {
-      console.log('[WhatsApp Page] Fetching QR Code...');
+      console.log(`[WhatsApp Page] Fetching QR Code (attempt ${retry + 1})...`);
       const res = await fetch('/api/whatsapp/connect');
       
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        
+        // Retry on transient errors
+        if ((res.status === 504 || res.status === 502 || res.status === 500) && retry < 2) {
+          console.log('[WhatsApp Page] Transient error fetching QR, retrying...');
+          setTimeout(() => fetchQrCode(retry + 1), 2000);
+          return;
+        }
+
         setError(data.error || data.message || `Erro ao gerar QR Code (${res.status})`);
         return;
       }
@@ -86,28 +94,50 @@ export default function WhatsAppPage() {
       } else if (data.status === 'pending') {
         setStatus('pending');
         setQrCode(null);
-        setError(data.message || 'Instância em processamento. Aguarde...');
+        
+        // If pending, retry a few times
+        if (retry < 5) {
+          console.log('[WhatsApp Page] QR Code pending, retrying in 3s...');
+          setTimeout(() => fetchQrCode(retry + 1), 3000);
+        } else {
+          setError(data.message || 'Instância demorando muito para gerar o QR Code. Tente atualizar a página.');
+        }
       } else {
         setStatus('disconnected');
       }
     } catch (err: any) {
       console.error('[WhatsApp Page] Error fetching QR Code:', err);
+      
+      if (retry < 2) {
+        setTimeout(() => fetchQrCode(retry + 1), 2000);
+        return;
+      }
+      
       setError(`Erro de rede ao gerar QR Code: ${err.message}`);
     }
   }, []);
 
-  const fetchStatus = useCallback(async (showLoading = true) => {
-    if (isFetching) return;
+  const fetchStatus = useCallback(async (showLoading = true, retryCount = 0) => {
+    if (isFetching && retryCount === 0) return;
     if (showLoading) setLoading(true);
     setIsFetching(true);
     setError(null);
 
     try {
-      console.log('[WhatsApp Page] Fetching status...');
+      console.log(`[WhatsApp Page] Fetching status (attempt ${retryCount + 1})...`);
       const res = await fetch('/api/whatsapp/status');
       
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        
+        // If it's a 504 or 502, it might be a transient proxy error, retry once
+        if ((res.status === 504 || res.status === 502 || res.status === 500) && retryCount < 1) {
+          console.log('[WhatsApp Page] Transient error, retrying...');
+          setIsFetching(false);
+          setTimeout(() => fetchStatus(showLoading, retryCount + 1), 1000);
+          return;
+        }
+
         setError(data.error || data.message || `Erro ao buscar status (${res.status})`);
         setStatus('error');
         return;
@@ -125,13 +155,24 @@ export default function WhatsAppPage() {
         setQrCode(null);
       } else {
         setStatus('disconnected');
-        // If we don't have a QR code yet, try to get one
-        if (!qrCode) {
+        // If we are disconnected, always try to get a fresh QR code if we don't have one
+        // or if we just transitioned to disconnected
+        if (!qrCode || data.state === 'not_found' || data.state === 'close') {
+          console.log('[WhatsApp Page] Instance disconnected or not found, fetching QR Code...');
           await fetchQrCode();
         }
       }
     } catch (err: any) {
       console.error('[WhatsApp Page] Error fetching status:', err);
+      
+      // Retry on network error
+      if (retryCount < 1) {
+        console.log('[WhatsApp Page] Network error, retrying...');
+        setIsFetching(false);
+        setTimeout(() => fetchStatus(showLoading, retryCount + 1), 1000);
+        return;
+      }
+
       setError(`Erro de rede ao buscar status: ${err.message}`);
       setStatus('error');
     } finally {

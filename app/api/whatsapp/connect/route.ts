@@ -69,7 +69,7 @@ export async function GET() {
       
       try {
         const statusUrl = `${baseUrl}/instance/connectionState/${instanceName}`;
-        const statusRes = await axios.get(statusUrl, { headers, timeout: 10000 });
+        const statusRes = await axios.get(statusUrl, { headers, timeout: 5000 });
         state = statusRes.data?.instance?.state || statusRes.data?.state;
         const connectionStatus = statusRes.data?.instance?.connectionStatus || statusRes.data?.status;
         
@@ -92,7 +92,7 @@ export async function GET() {
       // If not found via connectionState, double check via fetchInstances to be sure
       if (!instanceExists) {
         try {
-          const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 10000 });
+          const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 5000 });
           const instances = Array.isArray(fetchRes.data) ? fetchRes.data : (fetchRes.data?.instances || []);
           const found = instances.find((i: any) => i.instanceName === instanceName || i.name === instanceName);
           if (found) {
@@ -112,7 +112,7 @@ export async function GET() {
         const tryCreate = async (payload: any) => {
           try {
             console.log(`[WhatsApp Connect] Attempting creation with payload:`, JSON.stringify(payload));
-            return await axios.post(`${baseUrl}/instance/create`, payload, { headers, timeout: 10000 });
+            return await axios.post(`${baseUrl}/instance/create`, payload, { headers, timeout: 5000 });
           } catch (e: any) {
             console.error(`[WhatsApp Connect] Creation attempt failed:`, e.response?.data || e.message);
             throw e;
@@ -182,16 +182,19 @@ export async function GET() {
 
       // 3. Get QR Code
       try {
-        const connectRes = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers, timeout: 10000 });
+        console.log(`[WhatsApp Connect] Requesting QR Code for ${instanceName}...`);
+        const connectRes = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers, timeout: 5000 });
 
         // Try multiple possible locations for the QR code
         const qrcode = 
           connectRes.data?.base64 || 
           connectRes.data?.qrcode?.base64 || 
+          connectRes.data?.qrcode?.code || 
           connectRes.data?.code || 
           (typeof connectRes.data === 'string' && connectRes.data.startsWith('data:image') ? connectRes.data : null);
 
         if (qrcode) {
+          console.log(`[WhatsApp Connect] QR Code found!`);
           return NextResponse.json({ 
             status: 'qr_ready', 
             qrcode: qrcode,

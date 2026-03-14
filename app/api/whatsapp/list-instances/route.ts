@@ -37,7 +37,7 @@ export async function GET() {
   }
 
   try {
-    const response = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers });
+    const response = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 5000 });
     return NextResponse.json(response.data);
   } catch (error: any) {
     console.error('[WhatsApp List] Error:', error.response?.data || error.message);

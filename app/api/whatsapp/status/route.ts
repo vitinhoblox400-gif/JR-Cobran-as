@@ -10,7 +10,7 @@ const API_KEY = process.env.EVOLUTION_API_KEY;
 function normalizeUrl(url: string | undefined) {
   if (!url) return '';
   let normalized = url.trim().replace(/\/+$/, '');
-  if (!normalized.startsWith('http')) {
+  if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
     normalized = 'https://' + normalized;
   }
   return normalized;
@@ -62,25 +62,26 @@ export async function GET() {
       let found = false;
 
       try {
-        response = await axios.get(url, { headers, timeout: 10000 });
+        console.log(`[WhatsApp Status] Checking state for ${instanceName} at ${baseUrl}`);
+        response = await axios.get(url, { headers, timeout: 5000 });
         state = response.data?.instance?.state || response.data?.state;
         connectionStatus = response.data?.instance?.connectionStatus || response.data?.status;
         found = true;
       } catch (e: any) {
-        if (e.response?.status === 404) {
-          console.log(`[WhatsApp Status] Instance ${instanceName} not found via connectionState, checking fetchInstances...`);
+        console.log(`[WhatsApp Status] Instance ${instanceName} not found via connectionState, checking fetchInstances...`);
+        try {
           // Double check via fetchInstances
-          const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 10000 });
+          const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 5000 });
           const instances = Array.isArray(fetchRes.data) ? fetchRes.data : (fetchRes.data?.instances || []);
           const instance = instances.find((i: any) => i.instanceName === instanceName || i.name === instanceName);
           
           if (instance) {
-            state = instance.status || instance.connectionStatus || 'close';
+            state = instance.status || instance.connectionStatus || (instance.instance?.state) || 'close';
             connectionStatus = state;
             found = true;
           }
-        } else {
-          throw e;
+        } catch (fetchErr: any) {
+          console.error('[WhatsApp Status] Error fetching instances list:', fetchErr.message);
         }
       }
 

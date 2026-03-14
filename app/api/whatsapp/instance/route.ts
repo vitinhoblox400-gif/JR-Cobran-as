@@ -10,7 +10,7 @@ const API_KEY = process.env.EVOLUTION_API_KEY;
 function normalizeUrl(url: string | undefined) {
   if (!url) return '';
   let normalized = url.trim().replace(/\/+$/, '');
-  if (!normalized.startsWith('http')) {
+  if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
     normalized = 'https://' + normalized;
   }
   return normalized;
@@ -45,7 +45,7 @@ export async function GET() {
   try {
     // Check connection status
     console.log(`[WhatsApp Instance] Checking status for ${instanceName} at ${baseUrl}`);
-    const response = await axios.get(`${baseUrl}/instance/connectionState/${instanceName}`, { headers, timeout: 10000 });
+    const response = await axios.get(`${baseUrl}/instance/connectionState/${instanceName}`, { headers, timeout: 5000 });
     const state = response.data?.instance?.state || response.data?.state;
     const connectionStatus = response.data?.instance?.connectionStatus || response.data?.status;
     
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
       const tryCreate = async (payload: any) => {
         try {
           console.log(`[WhatsApp Instance] Attempting creation with payload:`, JSON.stringify(payload));
-          return await axios.post(`${baseUrl}/instance/create`, payload, { headers, timeout: 10000 });
+          return await axios.post(`${baseUrl}/instance/create`, payload, { headers, timeout: 5000 });
         } catch (e: any) {
           console.error(`[WhatsApp Instance] Creation attempt failed:`, e.response?.data || e.message);
           throw e;
@@ -165,7 +165,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'connect') {
-      const response = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers, timeout: 10000 });
+      const response = await axios.get(`${baseUrl}/instance/connect/${instanceName}`, { headers, timeout: 5000 });
       return NextResponse.json(response.data);
     }
 
@@ -198,7 +198,15 @@ export async function DELETE() {
   }
 
   try {
-    const response = await axios.delete(`${baseUrl}/instance/logout/${instance.instance_name}`, { headers, timeout: 10000 });
+    // Try logout first
+    try {
+      await axios.delete(`${baseUrl}/instance/logout/${instance.instance_name}`, { headers, timeout: 5000 });
+    } catch (e) {
+      console.warn('[WhatsApp Instance] Logout failed, trying delete anyway');
+    }
+    
+    // Then delete instance from Evolution
+    const response = await axios.delete(`${baseUrl}/instance/delete/${instance.instance_name}`, { headers, timeout: 5000 });
     
     await supabase.from('whatsapp_instances').update({
       status: 'disconnected',
