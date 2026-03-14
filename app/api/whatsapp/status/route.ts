@@ -105,6 +105,7 @@ export async function GET() {
       return NextResponse.json({ 
         status: isConnected ? 'connected' : 'disconnected',
         state: state || connectionStatus,
+        instanceName: instanceName,
         raw: response?.data || { state, connectionStatus }
       });
     } catch (error: any) {

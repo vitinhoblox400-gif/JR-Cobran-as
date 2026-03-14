@@ -56,6 +56,89 @@ export default function WhatsAppPage() {
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [availableInstances, setAvailableInstances] = useState<any[]>([]);
   const [isLoadingInstances, setIsLoadingInstances] = useState(false);
+  const [isFetching, setIsFetching] = useState(false);
+
+  const fetchQrCode = useCallback(async () => {
+    // Don't set isFetching here because it's called from fetchStatus which already sets it
+    try {
+      console.log('[WhatsApp Page] Fetching QR Code...');
+      const res = await fetch('/api/whatsapp/connect');
+      
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || data.message || `Erro ao gerar QR Code (${res.status})`);
+        return;
+      }
+
+      const data = await res.json();
+      
+      if (data.instanceName) {
+        setInstanceName(data.instanceName);
+        setNewInstanceName(data.instanceName);
+      }
+
+      if (data.status === 'connected') {
+        setStatus('connected');
+        setQrCode(null);
+      } else if (data.qrcode) {
+        setQrCode(data.qrcode);
+        setStatus('qr_ready');
+      } else if (data.status === 'pending') {
+        setStatus('pending');
+        setQrCode(null);
+        setError(data.message || 'Instância em processamento. Aguarde...');
+      } else {
+        setStatus('disconnected');
+      }
+    } catch (err: any) {
+      console.error('[WhatsApp Page] Error fetching QR Code:', err);
+      setError(`Erro de rede ao gerar QR Code: ${err.message}`);
+    }
+  }, []);
+
+  const fetchStatus = useCallback(async (showLoading = true) => {
+    if (isFetching) return;
+    if (showLoading) setLoading(true);
+    setIsFetching(true);
+    setError(null);
+
+    try {
+      console.log('[WhatsApp Page] Fetching status...');
+      const res = await fetch('/api/whatsapp/status');
+      
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || data.message || `Erro ao buscar status (${res.status})`);
+        setStatus('error');
+        return;
+      }
+
+      const data = await res.json();
+      
+      if (data.instanceName) {
+        setInstanceName(data.instanceName);
+        setNewInstanceName(data.instanceName);
+      }
+
+      if (data.status === 'connected') {
+        setStatus('connected');
+        setQrCode(null);
+      } else {
+        setStatus('disconnected');
+        // If we don't have a QR code yet, try to get one
+        if (!qrCode) {
+          await fetchQrCode();
+        }
+      }
+    } catch (err: any) {
+      console.error('[WhatsApp Page] Error fetching status:', err);
+      setError(`Erro de rede ao buscar status: ${err.message}`);
+      setStatus('error');
+    } finally {
+      setIsFetching(false);
+      if (showLoading) setLoading(false);
+    }
+  }, [qrCode, fetchQrCode, isFetching]);
 
   const fetchAvailableInstances = async () => {
     setIsLoadingInstances(true);
@@ -73,105 +156,6 @@ export default function WhatsAppPage() {
       setIsLoadingInstances(false);
     }
   };
-
-  const [isFetching, setIsFetching] = useState(false);
-
-  const fetchQrCode = useCallback(async () => {
-    if (isFetching) return;
-    setIsFetching(true);
-    try {
-      console.log('[WhatsApp Page] Fetching QR Code...');
-      const res = await fetch('/api/whatsapp/connect');
-      
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        if (res.status === 401) {
-          setError(`Erro de acesso: ${data.details || 'Verifique a configuração'}`);
-        } else {
-          setError(data.error || data.message || `Erro do servidor (${res.status})`);
-        }
-        setLoading(false);
-        setIsFetching(false);
-        return;
-      }
-
-      const data = await res.json();
-      
-      if (data.status === 'connected') {
-        setStatus('connected');
-        setQrCode(null);
-      } else if (data.qrcode) {
-        setQrCode(data.qrcode);
-        setStatus('qr_ready');
-      } else if (data.status === 'pending') {
-        setStatus('pending');
-        setQrCode(null);
-        setError(data.message || 'Instância em processamento. Aguarde...');
-      } else {
-        setStatus('disconnected');
-        if (data.error) setError(data.error);
-      }
-    } catch (err: any) {
-      console.error('[WhatsApp Page] Error fetching QR Code:', err);
-      setError(`Erro de rede: ${err.message || 'Não foi possível alcançar o servidor'}`);
-    } finally {
-      setIsFetching(false);
-    }
-  }, [isFetching]);
-
-  const fetchStatus = useCallback(async (showLoading = true) => {
-    if (isFetching) return;
-    if (showLoading) setLoading(true);
-    setIsFetching(true);
-    setError(null);
-    try {
-      console.log('[WhatsApp Page] Fetching status...');
-      const res = await fetch('/api/whatsapp/status');
-      
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        if (res.status === 401) {
-          setError(`Erro de acesso: ${data.details || 'Verifique a configuração'}`);
-        } else {
-          setError(data.error || data.message || `Erro do servidor (${res.status})`);
-        }
-        setStatus('error');
-        setLoading(false);
-        setIsFetching(false);
-        return;
-      }
-
-      const data = await res.json();
-      
-      if (data.raw?.instance?.instanceName) {
-        setInstanceName(data.raw.instance.instanceName);
-        setNewInstanceName(data.raw.instance.instanceName);
-      }
-
-      if (data.status === 'connected') {
-        setStatus('connected');
-        setQrCode(null);
-        setIsFetching(false);
-      } else {
-        // If it was connected before, or if we don't have a QR code yet, fetch it
-        if (status === 'connected' || status === 'loading' || !qrCode) {
-          setStatus('disconnected');
-          setIsFetching(false);
-          fetchQrCode();
-        } else {
-          setStatus('qr_ready');
-          setIsFetching(false);
-        }
-      }
-    } catch (err: any) {
-      console.error('[WhatsApp Page] Error fetching status:', err);
-      setError(`Erro de rede: ${err.message || 'Não foi possível alcançar o servidor'}`);
-      setStatus('error');
-      setIsFetching(false);
-    } finally {
-      if (showLoading) setLoading(false);
-    }
-  }, [status, qrCode, fetchQrCode, isFetching]);
 
   async function handleUpdateInstanceName() {
     if (!newInstanceName.trim()) return;

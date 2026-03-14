@@ -177,7 +177,7 @@ export async function GET() {
       }
 
       if (state === 'open') {
-        return NextResponse.json({ status: 'connected', message: 'Already connected' });
+        return NextResponse.json({ status: 'connected', message: 'Already connected', instanceName });
       }
 
       // 3. Get QR Code
@@ -194,13 +194,15 @@ export async function GET() {
         if (qrcode) {
           return NextResponse.json({ 
             status: 'qr_ready', 
-            qrcode: qrcode 
+            qrcode: qrcode,
+            instanceName
           });
         }
 
         return NextResponse.json({ 
           status: 'pending', 
           message: 'QR Code not yet available',
+          instanceName,
           raw: connectRes.data 
         });
       } catch (connectError: any) {
@@ -208,6 +210,7 @@ export async function GET() {
           return NextResponse.json({ 
             status: 'pending', 
             message: 'Instância em processamento ou já conectando',
+            instanceName,
             details: connectError.response?.data
           });
         }

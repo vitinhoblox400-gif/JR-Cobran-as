@@ -35,6 +35,7 @@ export default function InvoicesPage() {
   const [editingMessage, setEditingMessage] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isAutoProcessing, setIsAutoProcessing] = useState(false);
 
   const [newInvoice, setNewInvoice] = useState({
     customer_id: '',
@@ -174,6 +175,27 @@ export default function InvoicesPage() {
     }
   }
 
+  async function handleAutoBilling() {
+    if (!confirm('Deseja processar as cobranças automáticas agora? O sistema enviará mensagens para todas as faturas vencidas ou que vencem hoje.')) return;
+    
+    setIsAutoProcessing(true);
+    try {
+      const res = await fetch('/api/cron/billing');
+      const data = await res.json();
+      
+      if (res.ok) {
+        alert(`Processamento concluído! ${data.processed} mensagens enviadas.`);
+        fetchData();
+      } else {
+        alert(data.error || 'Erro ao processar cobranças.');
+      }
+    } catch (error) {
+      alert('Erro de conexão ao processar cobranças.');
+    } finally {
+      setIsAutoProcessing(false);
+    }
+  }
+
   const filteredInvoices = invoices.filter(inv => {
     const matchesSearch = inv.customers.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
                          inv.description.toLowerCase().includes(searchTerm.toLowerCase());
@@ -206,13 +228,23 @@ export default function InvoicesPage() {
           <h2 className="text-2xl font-bold text-slate-800">Cobranças</h2>
           <p className="text-slate-500 text-sm">Gerencie faturas e pagamentos.</p>
         </div>
-        <button 
-          onClick={() => setIsModalOpen(true)}
-          className="bg-indigo-600 text-white px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
-        >
-          <Plus size={20} />
-          Nova Cobrança
-        </button>
+        <div className="flex items-center gap-3">
+          <button 
+            onClick={handleAutoBilling}
+            disabled={isAutoProcessing}
+            className="bg-white text-slate-600 border border-slate-200 px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-slate-50 transition-all shadow-sm disabled:opacity-50"
+          >
+            {isAutoProcessing ? <Loader2 size={18} className="animate-spin text-indigo-600" /> : <Clock size={18} className="text-indigo-600" />}
+            Processar Automático
+          </button>
+          <button 
+            onClick={() => setIsModalOpen(true)}
+            className="bg-indigo-600 text-white px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
+          >
+            <Plus size={20} />
+            Nova Cobrança
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
