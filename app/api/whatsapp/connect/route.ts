@@ -31,8 +31,8 @@ export async function GET() {
     
     if (!account) {
       return NextResponse.json({ 
-        error: 'Unauthorized', 
-        details: authError || 'No account associated with user' 
+        error: authError || 'Unauthorized', 
+        details: authError ? 'Erro ao carregar dados da conta.' : 'Nenhuma conta associada ao usuário.'
       }, { status: 401 });
     }
 
