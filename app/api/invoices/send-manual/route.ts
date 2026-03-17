@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
 
     // Security check: If invoice has an account_id, it MUST match the current user's account
     if (invoice.account_id && invoice.account_id !== account.id) {
-      console.warn(`[Manual Send] Unauthorized access attempt: User ${user.id} (Account ${account.id}) tried to access Invoice ${invoiceId} (Account ${invoice.account_id})`);
+      console.warn(`[Manual Send] Unauthorized access attempt: User ${user?.id || 'unknown'} (Account ${account.id}) tried to access Invoice ${invoiceId} (Account ${invoice.account_id})`);
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
