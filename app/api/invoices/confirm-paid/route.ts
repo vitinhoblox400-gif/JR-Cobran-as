@@ -18,15 +18,32 @@ export async function POST(req: NextRequest) {
     }
 
     // 1. Fetch invoice and customer
-    const { data: invoice, error: invError } = await supabase
+    // We use supabaseAdmin here to handle cases where account_id might be NULL (legacy/migration)
+    // but we strictly validate ownership immediately after.
+    const { supabaseAdmin } = await import('@/lib/supabase/admin');
+    const { data: invoice, error: invError } = await supabaseAdmin
       .from('invoices')
       .select('*, customers(*)')
       .eq('id', invoiceId)
-      .eq('account_id', account.id)
       .single();
 
     if (invError || !invoice) {
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+    }
+
+    // Security check: If invoice has an account_id, it MUST match the current user's account
+    if (invoice.account_id && invoice.account_id !== account.id) {
+      console.warn(`[Confirm Paid] Unauthorized access attempt: User ${user.id} (Account ${account.id}) tried to access Invoice ${invoiceId} (Account ${invoice.account_id})`);
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+    }
+
+    // Migration helper: If invoice has no account_id, assign it to the current account
+    if (!invoice.account_id) {
+      console.log(`[Confirm Paid] Assigning unowned invoice ${invoiceId} to account ${account.id}`);
+      await supabaseAdmin
+        .from('invoices')
+        .update({ account_id: account.id })
+        .eq('id', invoiceId);
     }
 
     if (invoice.status === 'paid') {

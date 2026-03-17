@@ -22,6 +22,7 @@ export default function CustomersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: '', phone: '' });
+  const [accountId, setAccountId] = useState<string | null>(null);
 
   const [alertConfig, setAlertConfig] = useState<{
     isOpen: boolean;
@@ -49,6 +50,20 @@ export default function CustomersPage() {
       return;
     }
     
+    // Get current user's account
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('account_id')
+        .eq('id', user.id)
+        .single();
+      
+      if (profile) {
+        setAccountId(profile.account_id);
+      }
+    }
+    
     const { data, error } = await supabase
       .from('customers')
       .select('*')
@@ -73,10 +88,19 @@ export default function CustomersPage() {
 
   async function handleAddCustomer(e: React.FormEvent) {
     e.preventDefault();
+    
+    if (!accountId) {
+      showAlert('Erro', 'Não foi possível identificar sua conta. Tente recarregar a página.', 'error');
+      return;
+    }
+
     console.log('[Customers] Attempting to save customer:', newCustomer);
     
     try {
-      const { data, error } = await supabase.from('customers').insert([newCustomer]).select();
+      const { data, error } = await supabase.from('customers').insert([{
+        ...newCustomer,
+        account_id: accountId
+      }]).select();
       
       if (error) {
         console.error('[Customers] Insert error:', error);
@@ -88,6 +112,7 @@ export default function CustomersPage() {
       setNewCustomer({ name: '', phone: '' });
       setIsModalOpen(false);
       fetchCustomers();
+      showAlert('Sucesso', 'Cliente cadastrado com sucesso!', 'success');
     } catch (err) {
       console.error('[Customers] Unexpected error:', err);
       showAlert('Erro', 'Erro inesperado ao salvar cliente.', 'error');

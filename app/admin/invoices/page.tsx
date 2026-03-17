@@ -64,19 +64,39 @@ export default function InvoicesPage() {
     amount: '',
     due_date: '',
   });
+  const [accountId, setAccountId] = useState<string | null>(null);
 
   async function fetchData() {
     setLoading(true);
-    const [
-      { data: invData },
-      { data: custData }
-    ] = await Promise.all([
-      supabase.from('invoices').select('*, customers(*)').order('due_date', { ascending: true }),
-      supabase.from('customers').select('*').order('name', { ascending: true })
-    ]);
-    setInvoices(invData || []);
-    setCustomers(custData || []);
-    setLoading(false);
+    try {
+      // Get current user's account
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('account_id')
+          .eq('id', user.id)
+          .single();
+        
+        if (profile) {
+          setAccountId(profile.account_id);
+        }
+      }
+
+      const [
+        { data: invData },
+        { data: custData }
+      ] = await Promise.all([
+        supabase.from('invoices').select('*, customers(*)').order('due_date', { ascending: true }),
+        supabase.from('customers').select('*').order('name', { ascending: true })
+      ]);
+      setInvoices(invData || []);
+      setCustomers(custData || []);
+    } catch (err) {
+      console.error('[Invoices] Fetch error:', err);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -85,14 +105,26 @@ export default function InvoicesPage() {
 
   async function handleAddInvoice(e: React.FormEvent) {
     e.preventDefault();
+    
+    if (!accountId) {
+      showAlert('Erro', 'Não foi possível identificar sua conta. Tente recarregar a página.', 'error');
+      return;
+    }
+
     const { error } = await supabase.from('invoices').insert([{
       ...newInvoice,
+      account_id: accountId,
       amount: parseFloat(newInvoice.amount.replace(',', '.'))
     }]);
+
     if (!error) {
       setNewInvoice({ customer_id: '', description: '', amount: '', due_date: '' });
       setIsModalOpen(false);
       fetchData();
+      showAlert('Sucesso', 'Cobrança criada com sucesso!', 'success');
+    } else {
+      console.error('[Invoices] Insert error:', error);
+      showAlert('Erro', `Erro ao criar cobrança: ${error.message}`, 'error');
     }
   }
 
