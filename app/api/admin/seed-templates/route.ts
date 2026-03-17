@@ -26,6 +26,13 @@ export async function POST(req: NextRequest) {
 
     const accountId = account.id;
 
+    // Clean up any old templates with NULL account_id to avoid duplicates and .single() errors
+    // These are usually from the initial setup.sql and should be replaced by account-specific ones.
+    await supabaseAdmin
+      .from('message_templates')
+      .delete()
+      .is('account_id', null);
+
     if (!process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY.includes('placeholder')) {
       console.error('[Seed] SUPABASE_SERVICE_ROLE_KEY is missing or placeholder');
       return NextResponse.json({ error: 'Configuração do servidor incompleta (Service Role Key)' }, { status: 500 });

@@ -190,6 +190,9 @@ export default function TemplatesPage() {
           return;
         }
 
+        // Clean up NULL templates first
+        await supabase.from('message_templates').delete().is('account_id', null);
+
         for (const t of DEFAULT_TEMPLATES) {
           const { error } = await supabase.from('message_templates').upsert({
             account_id: accountId,

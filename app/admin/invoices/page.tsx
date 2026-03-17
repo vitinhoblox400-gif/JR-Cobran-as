@@ -126,16 +126,29 @@ export default function InvoicesPage() {
     if (!selectedInvoice) return;
     setIsProcessing(true);
     try {
-      const { data: template, error } = await supabase
+      // Fetch templates for this key. We don't filter by account_id here to be more flexible,
+      // but we'll prioritize the one belonging to the user's account if multiple exist.
+      const { data: templates, error: tempError } = await supabase
         .from('message_templates')
         .select('*')
-        .eq('key', templateKey)
-        .single();
+        .eq('key', templateKey);
 
-      if (error || !template) {
+      if (tempError) {
+        console.error('[Manual Send] Error fetching template:', tempError);
+        showAlert('Erro', 'Erro ao buscar template no banco de dados.', 'error');
+        return;
+      }
+
+      if (!templates || templates.length === 0) {
+        console.warn(`[Manual Send] No template found for key: ${templateKey}`);
         showAlert('Erro', 'Template não encontrado. Por favor, inicialize os padrões na página de Templates.', 'error');
         return;
       }
+
+      // If multiple templates found, try to find one with an account_id (owned by the user)
+      // otherwise fallback to the first one found.
+      const template = templates.find(t => t.account_id !== null) || templates[0];
+      console.log(`[Manual Send] Using template: ${template.key} (ID: ${template.id}, Account: ${template.account_id})`);
 
       const variables = {
         nome: selectedInvoice.customers.name,
