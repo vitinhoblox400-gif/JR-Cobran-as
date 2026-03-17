@@ -1,8 +1,8 @@
 {
   "crons": [
     {
-      "path": "/api/cron/run-messages?secret=dev_secret",
-      "schedule": "0 9 * * *"
+      "path": "/api/cron/billing",
+      "schedule": "0 11 * * 1-6"
     }
   ]
 }

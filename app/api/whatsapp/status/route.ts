@@ -60,10 +60,21 @@ export async function GET() {
       // 1. Fetch all instances to see if any is already connected
       let allInstances: any[] = [];
       try {
-        const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { headers, timeout: 5000 });
+        const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { 
+          headers, 
+          timeout: 15000,
+          validateStatus: () => true // Don't throw on 4xx/5xx for this check
+        });
+        
+        if (fetchRes.status >= 400) {
+          console.warn(`[WhatsApp Status] Evolution API returned ${fetchRes.status} for fetchInstances`);
+        }
+        
         allInstances = Array.isArray(fetchRes.data) ? fetchRes.data : (fetchRes.data?.instances || []);
       } catch (fetchErr: any) {
         console.error('[WhatsApp Status] Error fetching instances list:', fetchErr.message);
+        // If we can't fetch instances, we might still want to try fetching the specific instance status
+        // but for now we'll continue with an empty list
       }
 
       // 2. Look for an 'open' instance first

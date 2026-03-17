@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   Smartphone, 
   RefreshCw, 
@@ -78,25 +78,38 @@ export default function WhatsAppPage() {
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [availableInstances, setAvailableInstances] = useState<any[]>([]);
   const [isLoadingInstances, setIsLoadingInstances] = useState(false);
-  const [isFetching, setIsFetching] = useState(false);
+  const isFetchingRef = useRef(false);
 
   const fetchQrCode = useCallback(async (retry = 0) => {
+    if (isFetchingRef.current && retry === 0) return;
+    isFetchingRef.current = true;
     setLoadingStep('Gerando QR Code...');
     try {
       console.log(`[WhatsApp Page] Fetching QR Code (attempt ${retry + 1})...`);
-      const res = await fetch('/api/whatsapp/connect');
+      const res = await fetch(`/api/whatsapp/connect?t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: {
+          'Accept': 'application/json'
+        }
+      });
       
-      const data = await res.json().catch(() => ({}));
+      let data: any = {};
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        console.warn('[WhatsApp Page] Failed to parse JSON response for connect:', jsonErr);
+      }
 
       if (!res.ok) {
         // Retry on transient errors
         if ((res.status === 504 || res.status === 502 || res.status === 500) && retry < 2) {
-          console.log('[WhatsApp Page] Transient error fetching QR, retrying...');
+          console.log(`[WhatsApp Page] Transient error ${res.status} on connect, retrying...`);
+          isFetchingRef.current = false;
           setTimeout(() => fetchQrCode(retry + 1), 2000);
           return;
         }
 
-        setError(data.error || data.message || `Erro ao gerar QR Code (${res.status})`);
+        setError(data.error || data.message || `Erro do servidor (${res.status}) ao gerar QR Code.`);
         setStatus('error');
         return;
       }
@@ -134,42 +147,57 @@ export default function WhatsAppPage() {
       console.error('[WhatsApp Page] Error fetching QR Code:', err);
       
       if (retry < 2) {
+        console.log(`[WhatsApp Page] Network error on connect (attempt ${retry + 1}), retrying...`);
+        isFetchingRef.current = false;
         setTimeout(() => fetchQrCode(retry + 1), 2000);
         return;
       }
       
-      setError(`Erro de rede ao gerar QR Code: ${err.message}`);
+      setError(`Erro de conexão ao gerar QR Code: ${err.message}. Verifique sua internet ou se o servidor está online.`);
       setStatus('error');
+    } finally {
+      isFetchingRef.current = false;
     }
   }, []);
 
   const fetchStatus = useCallback(async (showLoading = true, retryCount = 0) => {
-    if (isFetching && retryCount === 0) return;
+    if (isFetchingRef.current && retryCount === 0) return;
     if (showLoading) {
       setLoading(true);
       setLoadingStep('Verificando conexão...');
     }
-    setIsFetching(true);
+    isFetchingRef.current = true;
     
     // Only clear error if it's not a background poll or if we want to force a fresh start
     if (showLoading) setError(null);
 
     try {
       console.log(`[WhatsApp Page] Fetching status (attempt ${retryCount + 1})...`);
-      const res = await fetch('/api/whatsapp/status');
+      // Add cache-busting and origin to ensure it hits the server correctly
+      const res = await fetch(`/api/whatsapp/status?t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: {
+          'Accept': 'application/json'
+        }
+      });
       
-      const data = await res.json().catch(() => ({}));
+      let data: any = {};
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        console.warn('[WhatsApp Page] Failed to parse JSON response:', jsonErr);
+      }
 
       if (!res.ok) {
-        // If it's a 504 or 502, it might be a transient proxy error, retry once
-        if ((res.status === 504 || res.status === 502 || res.status === 500) && retryCount < 1) {
-          console.log('[WhatsApp Page] Transient error, retrying...');
-          setIsFetching(false);
-          setTimeout(() => fetchStatus(showLoading, retryCount + 1), 1500);
+        // If it's a 504 or 502, it might be a transient proxy error, retry
+        if ((res.status === 504 || res.status === 502 || res.status === 500) && retryCount < 2) {
+          console.log(`[WhatsApp Page] Transient error ${res.status}, retrying...`);
+          isFetchingRef.current = false;
+          setTimeout(() => fetchStatus(showLoading, retryCount + 1), 2000);
           return;
         }
 
-        setError(data.error || data.message || `Erro ao buscar status (${res.status})`);
+        setError(data.error || data.message || `Erro do servidor (${res.status}) ao buscar status.`);
         setStatus('error');
         return;
       }
@@ -195,21 +223,21 @@ export default function WhatsAppPage() {
     } catch (err: any) {
       console.error('[WhatsApp Page] Error fetching status:', err);
       
-      // Retry on network error
-      if (retryCount < 1) {
-        console.log('[WhatsApp Page] Network error, retrying...');
-        setIsFetching(false);
-        setTimeout(() => fetchStatus(showLoading, retryCount + 1), 1500);
+      // Retry on network error (like "Failed to fetch")
+      if (retryCount < 2) {
+        console.log(`[WhatsApp Page] Network error (attempt ${retryCount + 1}), retrying in 2s...`);
+        isFetchingRef.current = false;
+        setTimeout(() => fetchStatus(showLoading, retryCount + 1), 2000);
         return;
       }
 
-      setError(`Erro de rede ao buscar status: ${err.message}`);
+      setError(`Erro de conexão ao buscar status: ${err.message}. Verifique sua internet ou se o servidor está online.`);
       setStatus('error');
     } finally {
-      setIsFetching(false);
+      isFetchingRef.current = false;
       if (showLoading) setLoading(false);
     }
-  }, [qrCode, fetchQrCode, isFetching]);
+  }, [qrCode, fetchQrCode]);
 
   const fetchAvailableInstances = async () => {
     setIsLoadingInstances(true);

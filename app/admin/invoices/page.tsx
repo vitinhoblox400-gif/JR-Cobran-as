@@ -263,7 +263,7 @@ export default function InvoicesPage() {
       async () => {
         setIsAutoProcessing(true);
         try {
-          const res = await fetch('/api/cron/billing');
+          const res = await fetch('/api/cron/billing?manual=true');
           const data = await res.json();
           
           if (res.ok) {
