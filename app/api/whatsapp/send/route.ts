@@ -18,17 +18,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Number and text are required' }, { status: 400 });
     }
 
-    const { data: instance } = await supabase
-      .from('whatsapp_instances')
-      .select('instance_name')
-      .eq('account_id', accountId)
-      .single();
+    // Use helper to get instance name (defaults to 'whatsapp' if not in DB)
+    const { getWhatsAppInstance } = await import('@/lib/supabase/whatsapp');
+    const instanceName = await getWhatsAppInstance(supabase, accountId);
 
-    if (!instance) {
-      return NextResponse.json({ error: 'WhatsApp instance not configured' }, { status: 400 });
-    }
+    // Ensure we have a record in the database so we don't get 'not configured' errors
+    // We use upsert to make sure the record exists with at least the default name
+    await supabase.from('whatsapp_instances').upsert({
+      account_id: accountId,
+      instance_name: instanceName,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'account_id' });
 
-    const result = await sendWhatsAppMessage(number, text, instance.instance_name);
+    const result = await sendWhatsAppMessage(number, text, instanceName);
 
     if (result.status === 'SENT') {
       return NextResponse.json({ success: true, response: result.response });

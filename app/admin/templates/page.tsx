@@ -182,12 +182,21 @@ export default function TemplatesPage() {
         ];
 
         let successCount = 0;
+        const { getAccount } = await import('@/lib/supabase/account');
+        const { accountId } = await getAccount(supabase);
+
+        if (!accountId) {
+          showToast('Erro ao identificar conta para inicialização', 'error');
+          return;
+        }
+
         for (const t of DEFAULT_TEMPLATES) {
           const { error } = await supabase.from('message_templates').upsert({
+            account_id: accountId,
             key: t.key,
             text: t.text,
             updated_at: new Date().toISOString()
-          }, { onConflict: 'key' });
+          }, { onConflict: 'account_id,key' });
           if (!error) successCount++;
           else console.error(`[Templates] Fallback error for ${t.key}:`, error);
         }
