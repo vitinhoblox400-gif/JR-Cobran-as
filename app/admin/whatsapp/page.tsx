@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Image from 'next/image';
+import { Modal } from '@/app/components/ui/Modal';
 
 export default function WhatsAppPage() {
   const [status, setStatus] = useState<string>('loading'); // loading, connected, disconnected, qr_pending, error
@@ -25,6 +26,25 @@ export default function WhatsAppPage() {
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [loadingStep, setLoadingStep] = useState<string>('Iniciando...');
   const [isResetting, setIsResetting] = useState(false);
+
+  const [alertConfig, setAlertConfig] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    type: 'info' | 'success' | 'warning' | 'error' | 'confirm';
+    onConfirm?: () => void;
+    confirmText?: string;
+    cancelText?: string;
+  }>({
+    isOpen: false,
+    title: '',
+    message: '',
+    type: 'info'
+  });
+
+  const showAlert = (title: string, message: string, type: any = 'info', onConfirm?: () => void, confirmText?: string, cancelText?: string) => {
+    setAlertConfig({ isOpen: true, title, message, type, onConfirm, confirmText, cancelText });
+  };
 
   async function handleTestConnection() {
     setIsTestingConnection(true);
@@ -246,26 +266,34 @@ export default function WhatsAppPage() {
   }, [status, fetchStatus]);
 
   async function handleResetInstance() {
-    if (!confirm('Isso irá deletar e recriar sua instância na Evolution API. Deseja continuar?')) return;
-    setIsResetting(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/whatsapp/instance', { method: 'DELETE' });
-      if (res.ok) {
-        setStatus('loading');
-        setQrCode(null);
-        setLoadingStep('Recriando instância...');
-        // Wait a bit for the server to process the deletion
-        setTimeout(() => fetchStatus(true), 2000);
-      } else {
-        const data = await res.json();
-        setError(data.error || 'Erro ao resetar instância.');
-      }
-    } catch (err) {
-      setError('Erro de conexão ao resetar.');
-    } finally {
-      setIsResetting(false);
-    }
+    showAlert(
+      'Resetar Instância',
+      'Isso irá deletar e recriar sua instância na Evolution API. Deseja continuar?',
+      'warning',
+      async () => {
+        setIsResetting(true);
+        setError(null);
+        try {
+          const res = await fetch('/api/whatsapp/instance', { method: 'DELETE' });
+          if (res.ok) {
+            setStatus('loading');
+            setQrCode(null);
+            setLoadingStep('Recriando instância...');
+            // Wait a bit for the server to process the deletion
+            setTimeout(() => fetchStatus(true), 2000);
+          } else {
+            const data = await res.json();
+            setError(data.error || 'Erro ao resetar instância.');
+          }
+        } catch (err) {
+          setError('Erro de conexão ao resetar.');
+        } finally {
+          setIsResetting(false);
+        }
+      },
+      'Resetar',
+      'Cancelar'
+    );
   }
 
   const isConnected = status === 'connected';
@@ -524,6 +552,23 @@ export default function WhatsAppPage() {
           )}
         </div>
       </div>
+      {/* Modal de Alerta/Confirmação Genérico */}
+      <Modal
+        isOpen={alertConfig.isOpen}
+        onClose={() => setAlertConfig(prev => ({ ...prev, isOpen: false }))}
+        title={alertConfig.title}
+        type={alertConfig.type}
+        showConfirm={!!alertConfig.onConfirm}
+        showCancel={alertConfig.type === 'confirm' || alertConfig.type === 'warning'}
+        onConfirm={() => {
+          if (alertConfig.onConfirm) alertConfig.onConfirm();
+          setAlertConfig(prev => ({ ...prev, isOpen: false }));
+        }}
+        confirmText={alertConfig.confirmText}
+        cancelText={alertConfig.cancelText}
+      >
+        {alertConfig.message}
+      </Modal>
     </div>
   );
 }

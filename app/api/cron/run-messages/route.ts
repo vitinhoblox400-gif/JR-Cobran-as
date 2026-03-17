@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { createClient as createServerClient } from '@/lib/supabase/server';
 import { sendWhatsAppMessage, replaceVariables } from '@/lib/whatsapp';
 import { format, addDays } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
@@ -16,8 +17,24 @@ export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization');
   const isVercelCron = req.headers.get('x-vercel-cron') === '1';
   
-  if (process.env.CRON_SECRET && !isVercelCron && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    console.error('[Cron Unauthorized]: Missing or invalid secret');
+  let isAuthorized = false;
+
+  // Check for CRON_SECRET or Vercel Cron
+  if (isVercelCron || (process.env.CRON_SECRET && authHeader === `Bearer ${process.env.CRON_SECRET}`)) {
+    isAuthorized = true;
+  }
+
+  // If not authorized by secret, check for Supabase session (manual run from admin)
+  if (!isAuthorized) {
+    const supabase = await createServerClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+      isAuthorized = true;
+    }
+  }
+
+  if (!isAuthorized) {
+    console.error('[Cron Unauthorized]: Missing or invalid secret, and no active session');
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

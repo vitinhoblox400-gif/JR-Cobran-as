@@ -13,7 +13,8 @@ import {
   User,
   AlertCircle
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Modal } from '@/app/components/ui/Modal';
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<any[]>([]);
@@ -21,6 +22,25 @@ export default function CustomersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: '', phone: '' });
+
+  const [alertConfig, setAlertConfig] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    type: 'info' | 'success' | 'warning' | 'error' | 'confirm';
+    onConfirm?: () => void;
+    confirmText?: string;
+    cancelText?: string;
+  }>({
+    isOpen: false,
+    title: '',
+    message: '',
+    type: 'info'
+  });
+
+  const showAlert = (title: string, message: string, type: any = 'info', onConfirm?: () => void, confirmText?: string, cancelText?: string) => {
+    setAlertConfig({ isOpen: true, title, message, type, onConfirm, confirmText, cancelText });
+  };
 
   const fetchCustomers = React.useCallback(async () => {
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder')) {
@@ -60,7 +80,7 @@ export default function CustomersPage() {
       
       if (error) {
         console.error('[Customers] Insert error:', error);
-        alert(`Erro ao salvar cliente: ${error.message}`);
+        showAlert('Erro', `Erro ao salvar cliente: ${error.message}`, 'error');
         return;
       }
 
@@ -70,15 +90,22 @@ export default function CustomersPage() {
       fetchCustomers();
     } catch (err) {
       console.error('[Customers] Unexpected error:', err);
-      alert('Erro inesperado ao salvar cliente.');
+      showAlert('Erro', 'Erro inesperado ao salvar cliente.', 'error');
     }
   }
 
   async function handleDeleteCustomer(id: string) {
-    if (confirm('Tem certeza que deseja excluir este cliente?')) {
-      const { error } = await supabase.from('customers').delete().eq('id', id);
-      if (!error) fetchCustomers();
-    }
+    showAlert(
+      'Excluir Cliente',
+      'Tem certeza que deseja excluir este cliente? Esta ação não pode ser desfeita.',
+      'warning',
+      async () => {
+        const { error } = await supabase.from('customers').delete().eq('id', id);
+        if (!error) fetchCustomers();
+      },
+      'Excluir',
+      'Cancelar'
+    );
   }
 
   const filteredCustomers = customers.filter(c => 
@@ -230,6 +257,23 @@ export default function CustomersPage() {
           </motion.div>
         </div>
       )}
+      {/* Modal de Alerta/Confirmação Genérico */}
+      <Modal
+        isOpen={alertConfig.isOpen}
+        onClose={() => setAlertConfig(prev => ({ ...prev, isOpen: false }))}
+        title={alertConfig.title}
+        type={alertConfig.type}
+        showConfirm={!!alertConfig.onConfirm}
+        showCancel={alertConfig.type === 'confirm' || alertConfig.type === 'warning'}
+        onConfirm={() => {
+          if (alertConfig.onConfirm) alertConfig.onConfirm();
+          setAlertConfig(prev => ({ ...prev, isOpen: false }));
+        }}
+        confirmText={alertConfig.confirmText}
+        cancelText={alertConfig.cancelText}
+      >
+        {alertConfig.message}
+      </Modal>
     </div>
   );
 }

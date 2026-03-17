@@ -135,7 +135,14 @@ export default function TemplatesPage() {
     setRunningCron(true);
     setCronResult(null);
     try {
-      const res = await fetch('/api/cron/run-messages');
+      const headers: Record<string, string> = {};
+      const cronSecret = process.env.NEXT_PUBLIC_CRON_SECRET;
+      
+      if (cronSecret) {
+        headers['Authorization'] = `Bearer ${cronSecret}`;
+      }
+
+      const res = await fetch('/api/cron/run-messages', { headers });
       const data = await res.json();
       setCronResult(data);
       if (res.ok) {

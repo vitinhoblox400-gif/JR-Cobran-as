@@ -17,9 +17,11 @@ import {
   Trash2,
   Send,
   ArrowLeft,
-  Loader2
+  Loader2,
+  AlertTriangle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { Modal } from '@/app/components/ui/Modal';
 
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<any[]>([]);
@@ -36,6 +38,25 @@ export default function InvoicesPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isAutoProcessing, setIsAutoProcessing] = useState(false);
+  
+  const [alertConfig, setAlertConfig] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    type: 'info' | 'success' | 'warning' | 'error' | 'confirm';
+    onConfirm?: () => void;
+    confirmText?: string;
+    cancelText?: string;
+  }>({
+    isOpen: false,
+    title: '',
+    message: '',
+    type: 'info'
+  });
+
+  const showAlert = (title: string, message: string, type: any = 'info', onConfirm?: () => void, confirmText?: string, cancelText?: string) => {
+    setAlertConfig({ isOpen: true, title, message, type, onConfirm, confirmText, cancelText });
+  };
 
   const [newInvoice, setNewInvoice] = useState({
     customer_id: '',
@@ -91,11 +112,11 @@ export default function InvoicesPage() {
         setSelectedInvoice(null);
         fetchData();
       } else {
-        alert('Erro ao confirmar pagamento.');
+        showAlert('Erro', 'Erro ao confirmar pagamento.', 'error');
       }
     } catch (error) {
       console.error(error);
-      alert('Erro de conexão.');
+      showAlert('Erro', 'Erro de conexão.', 'error');
     } finally {
       setIsProcessing(false);
     }
@@ -112,7 +133,7 @@ export default function InvoicesPage() {
         .single();
 
       if (error || !template) {
-        alert('Template não encontrado. Por favor, inicialize os padrões na página de Templates.');
+        showAlert('Erro', 'Template não encontrado. Por favor, inicialize os padrões na página de Templates.', 'error');
         return;
       }
 
@@ -131,7 +152,7 @@ export default function InvoicesPage() {
       setEditingMessage(text);
       setSelectedTemplate(templateKey);
     } catch (err) {
-      alert('Erro ao carregar template.');
+      showAlert('Erro', 'Erro ao carregar template.', 'error');
     } finally {
       setIsProcessing(false);
     }
@@ -139,61 +160,80 @@ export default function InvoicesPage() {
 
   async function handleManualSend() {
     if (!selectedInvoice || !editingMessage) return;
-    if (!confirm('Deseja enviar esta mensagem agora para o cliente?')) return;
-    setIsProcessing(true);
-    try {
-      const res = await fetch('/api/invoices/send-manual', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          invoiceId: selectedInvoice.id,
-          templateKey: selectedTemplate,
-          customMessage: editingMessage
-        }),
-      });
-      
-      if (res.ok) {
-        alert('Mensagem enviada com sucesso!');
-        setIsSendModalOpen(false);
-        setSelectedTemplate(null);
-        setEditingMessage('');
-      } else {
-        const data = await res.json();
-        alert(data.error || 'Erro ao enviar mensagem.');
+    
+    showAlert(
+      'Confirmar Envio',
+      'Deseja enviar esta mensagem agora para o cliente?',
+      'confirm',
+      async () => {
+        setIsProcessing(true);
+        try {
+          const res = await fetch('/api/invoices/send-manual', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+              invoiceId: selectedInvoice.id,
+              templateKey: selectedTemplate,
+              customMessage: editingMessage
+            }),
+          });
+          
+          if (res.ok) {
+            showAlert('Sucesso', 'Mensagem enviada com sucesso!', 'success');
+            setIsSendModalOpen(false);
+            setSelectedTemplate(null);
+            setEditingMessage('');
+          } else {
+            const data = await res.json();
+            showAlert('Erro', data.error || 'Erro ao enviar mensagem.', 'error');
+          }
+        } catch (error) {
+          showAlert('Erro', 'Erro de conexão.', 'error');
+        } finally {
+          setIsProcessing(false);
+        }
       }
-    } catch (error) {
-      alert('Erro de conexão.');
-    } finally {
-      setIsProcessing(false);
-    }
+    );
   }
 
   async function handleDeleteInvoice(id: string) {
-    if (confirm('Excluir esta cobrança?')) {
-      await supabase.from('invoices').delete().eq('id', id);
-      fetchData();
-    }
+    showAlert(
+      'Excluir Cobrança',
+      'Tem certeza que deseja excluir esta cobrança? Esta ação não pode ser desfeita.',
+      'warning',
+      async () => {
+        await supabase.from('invoices').delete().eq('id', id);
+        fetchData();
+      },
+      'Excluir',
+      'Cancelar'
+    );
   }
 
   async function handleAutoBilling() {
-    if (!confirm('Deseja processar as cobranças automáticas agora? O sistema enviará mensagens para todas as faturas vencidas ou que vencem hoje.')) return;
-    
-    setIsAutoProcessing(true);
-    try {
-      const res = await fetch('/api/cron/billing');
-      const data = await res.json();
-      
-      if (res.ok) {
-        alert(`Processamento concluído! ${data.processed} mensagens enviadas.`);
-        fetchData();
-      } else {
-        alert(data.error || 'Erro ao processar cobranças.');
+    showAlert(
+      'Processar Automático',
+      'Deseja processar as cobranças automáticas agora? O sistema enviará mensagens para todas as faturas vencidas ou que vencem hoje.',
+      'confirm',
+      async () => {
+        setIsAutoProcessing(true);
+        try {
+          const res = await fetch('/api/cron/billing');
+          const data = await res.json();
+          
+          if (res.ok) {
+            showAlert('Concluído', `Processamento concluído! ${data.processed} mensagens enviadas.`, 'success');
+            fetchData();
+          } else {
+            showAlert('Erro', data.error || 'Erro ao processar cobranças.', 'error');
+          }
+        } catch (error) {
+          showAlert('Erro', 'Erro de conexão ao processar cobranças.', 'error');
+        } finally {
+          setIsAutoProcessing(false);
+        }
       }
-    } catch (error) {
-      alert('Erro de conexão ao processar cobranças.');
-    } finally {
-      setIsAutoProcessing(false);
-    }
+    );
   }
 
   const filteredInvoices = invoices.filter(inv => {
@@ -579,6 +619,24 @@ export default function InvoicesPage() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Modal de Alerta/Confirmação Genérico */}
+      <Modal
+        isOpen={alertConfig.isOpen}
+        onClose={() => setAlertConfig(prev => ({ ...prev, isOpen: false }))}
+        title={alertConfig.title}
+        type={alertConfig.type}
+        showConfirm={!!alertConfig.onConfirm}
+        showCancel={alertConfig.type === 'confirm' || alertConfig.type === 'warning'}
+        onConfirm={() => {
+          if (alertConfig.onConfirm) alertConfig.onConfirm();
+          setAlertConfig(prev => ({ ...prev, isOpen: false }));
+        }}
+        confirmText={alertConfig.confirmText}
+        cancelText={alertConfig.cancelText}
+      >
+        {alertConfig.message}
+      </Modal>
     </div>
   );
 }
