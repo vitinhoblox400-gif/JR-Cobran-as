@@ -1,14 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { sendWhatsAppMessage, replaceVariables } from '@/lib/whatsapp';
 import { format, addDays } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
 
 const TIMEZONE = 'America/Sao_Paulo';
 
@@ -50,6 +45,21 @@ export async function GET(req: NextRequest) {
 
   const now = toZonedTime(new Date(), TIMEZONE);
   const todayStr = format(now, 'yyyy-MM-dd');
+  const currentHour = now.getHours();
+  const currentMinute = now.getMinutes();
+
+  console.log(`[Cron Run] Time: ${format(now, 'HH:mm:ss')}, Date: ${todayStr}`);
+
+  const TEMPLATE_OFFSETS: Record<string, number> = {
+    'before_due_2d': 2,
+    'before_due_1d': 1,
+    'before_due': 2,
+    'due_today': 0,
+    'after_due_1d': -1,
+    'after_due_3d': -3,
+    'after_due_7d': -7,
+    'after_due': -2,
+  };
 
   const results = {
     accounts_processed: 0,
@@ -80,73 +90,78 @@ export async function GET(req: NextRequest) {
       
       const templateMap = (templates || []).reduce((acc, t) => ({ ...acc, [t.key]: t.text }), {} as Record<string, string>);
 
-      // Define triggers for this account
-      const triggers: [number, string][] = [
-        [2, 'before_due'],
-        [-2, 'after_due'],
-      ];
+      // 3. Fetch all pending invoices for this account
+      const { data: invoices, error: invError } = await supabaseAdmin
+        .from('invoices')
+        .select('*, customers(*)')
+        .eq('account_id', accountId)
+        .eq('status', 'pending');
 
-      for (const [offset, kind] of triggers) {
+      if (invError) continue;
+
+      for (const invoice of (invoices || [])) {
+        const kind = invoice.scheduled_template_key || 'before_due';
+        const scheduledTime = invoice.scheduled_time || '09:00:00';
+        const [sHour, sMinute] = scheduledTime.split(':').map(Number);
+        
+        // Only process if it's the scheduled time or later
+        if (currentHour < sHour || (currentHour === sHour && currentMinute < sMinute)) {
+          console.log(`[Cron Skip] Invoice ${invoice.id}: Scheduled for ${scheduledTime}, current time ${currentHour}:${currentMinute}`);
+          continue;
+        }
+
+        const offset = TEMPLATE_OFFSETS[kind] ?? 0;
         const targetDate = format(addDays(now, offset), 'yyyy-MM-dd');
-        const templateText = templateMap[kind];
 
+        // Check if today is the day to send this reminder
+        if (invoice.due_date !== targetDate) continue;
+
+        const templateText = templateMap[kind];
         if (!templateText) continue;
 
-        // 3. Fetch invoices for this account and trigger
-        const { data: invoices, error: invError } = await supabaseAdmin
-          .from('invoices')
-          .select('*, customers(*)')
+        // 4. Idempotency check
+        const { data: existingLog } = await supabaseAdmin
+          .from('message_logs')
+          .select('id')
           .eq('account_id', accountId)
-          .eq('due_date', targetDate)
-          .eq('status', 'pending');
+          .eq('invoice_id', invoice.id)
+          .eq('kind', kind)
+          .gte('created_at', todayStr + 'T00:00:00Z')
+          .limit(1)
+          .single();
 
-        if (invError) continue;
+        if (existingLog) continue;
 
-        for (const invoice of (invoices || [])) {
-          // 4. Idempotency check
-          const { data: existingLog } = await supabaseAdmin
-            .from('message_logs')
-            .select('id')
-            .eq('account_id', accountId)
-            .eq('invoice_id', invoice.id)
-            .eq('kind', kind)
-            .gte('created_at', todayStr + 'T00:00:00Z')
-            .limit(1)
-            .single();
+        // 5. Prepare message
+        const variables = {
+          nome: invoice.customers.name,
+          descricao: invoice.description,
+          valor: invoice.amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+          data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
+        };
 
-          if (existingLog) continue;
+        const message = replaceVariables(templateText, variables);
 
-          // 5. Prepare message
-          const variables = {
-            nome: invoice.customers.name,
-            descricao: invoice.description,
-            valor: invoice.amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-            data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
-          };
+        // 6. Send message
+        const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message, instanceName);
 
-          const message = replaceVariables(templateText, variables);
+        // 7. Log result
+        await supabaseAdmin.from('message_logs').insert({
+          account_id: accountId,
+          invoice_id: invoice.id,
+          customer_id: invoice.customer_id,
+          kind,
+          phone: invoice.customers.phone,
+          message,
+          status: sendResult.status,
+          error: sendResult.error || null,
+          response: sendResult.response,
+        });
 
-          // 6. Send message
-          const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message, instanceName);
-
-          // 7. Log result
-          await supabaseAdmin.from('message_logs').insert({
-            account_id: accountId,
-            invoice_id: invoice.id,
-            customer_id: invoice.customer_id,
-            kind,
-            phone: invoice.customers.phone,
-            message,
-            status: sendResult.status,
-            error: sendResult.error || null,
-            response: sendResult.response,
-          });
-
-          if (sendResult.status === 'SENT') {
-            results.messages_sent++;
-          } else {
-            results.errors++;
-          }
+        if (sendResult.status === 'SENT') {
+          results.messages_sent++;
+        } else {
+          results.errors++;
         }
       }
     }

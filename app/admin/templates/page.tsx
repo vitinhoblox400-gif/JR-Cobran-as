@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { 
   Save, 
   Send, 
@@ -13,7 +13,7 @@ import {
   History
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/client';
 
 type Template = {
   id: string;
@@ -23,6 +23,7 @@ type Template = {
 };
 
 export default function TemplatesPage() {
+  const supabase = useMemo(() => createClient(), []);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
@@ -32,6 +33,8 @@ export default function TemplatesPage() {
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' } | null>(null);
   const [cronResult, setCronResult] = useState<any>(null);
   const [isInitModalOpen, setIsInitModalOpen] = useState(false);
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -46,8 +49,24 @@ export default function TemplatesPage() {
     }
 
     setLoading(true);
+    setError(null);
     try {
-      const { data, error } = await supabase.from('message_templates').select('*').order('key');
+      const { getAccount } = await import('@/lib/supabase/account');
+      const { accountId: id, error: accError } = await getAccount(supabase);
+      
+      if (accError || !id) {
+        setError(accError || 'Não foi possível identificar sua conta.');
+        setLoading(false);
+        return;
+      }
+
+      setAccountId(id);
+
+      const { data, error } = await supabase
+        .from('message_templates')
+        .select('*')
+        .eq('account_id', id)
+        .order('key');
       
       if (error) {
         console.error('[Templates] Fetch error:', error);
@@ -69,10 +88,11 @@ export default function TemplatesPage() {
       }
     } catch (err) {
       console.error('[Templates] Unexpected error:', err);
+      setError('Erro ao carregar templates.');
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, supabase]);
 
   useEffect(() => {
     fetchTemplates();
@@ -114,7 +134,8 @@ export default function TemplatesPage() {
             .replace('{{nome}}', 'Cliente Teste')
             .replace('{{descricao}}', 'Fatura Exemplo')
             .replace('{{valor}}', 'R$ 150,00')
-            .replace('{{data_vencimento}}', '10/03/2026')
+            .replace('{{data_vencimento}}', '10/03/2026'),
+          accountId
         }),
         headers: { 'Content-Type': 'application/json' }
       });
@@ -135,14 +156,20 @@ export default function TemplatesPage() {
     setRunningCron(true);
     setCronResult(null);
     try {
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
       const cronSecret = process.env.NEXT_PUBLIC_CRON_SECRET;
       
       if (cronSecret) {
         headers['Authorization'] = `Bearer ${cronSecret}`;
       }
 
-      const res = await fetch('/api/cron/run-messages', { headers });
+      const res = await fetch('/api/cron/run-messages', { 
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ manual: true, accountId })
+      });
       const data = await res.json();
       setCronResult(data);
       if (res.ok) {
@@ -162,7 +189,11 @@ export default function TemplatesPage() {
     setLoading(true);
     try {
       console.log('[Templates] Initializing via API...');
-      const res = await fetch('/api/admin/seed-templates', { method: 'POST' });
+      const res = await fetch('/api/admin/seed-templates', { 
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId })
+      });
       if (res.ok) {
         const data = await res.json();
         showToast(`Templates inicializados! (${data.count} templates processados)`);

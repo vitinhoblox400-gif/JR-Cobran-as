@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { format, isBefore, startOfDay, parseISO } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';

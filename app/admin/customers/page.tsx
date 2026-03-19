@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import React, { useEffect, useState, useMemo } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import { getAccount } from '@/lib/supabase/account';
 import { 
   Users, 
   Plus, 
@@ -17,11 +18,13 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Modal } from '@/app/components/ui/Modal';
 
 export default function CustomersPage() {
+  const supabase = useMemo(() => createClient(), []);
   const [customers, setCustomers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: '', phone: '' });
+  const [editingCustomer, setEditingCustomer] = useState<any | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);
 
   const [alertConfig, setAlertConfig] = useState<{
@@ -50,33 +53,30 @@ export default function CustomersPage() {
       return;
     }
     
-    // Get current user's account
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('account_id')
-        .eq('id', user.id)
-        .single();
+    // Get current user's account using the robust helper
+    const { accountId: id, error: accError } = await getAccount(supabase);
+    if (id) {
+      setAccountId(id);
       
-      if (profile) {
-        setAccountId(profile.account_id);
+      const { data, error } = await supabase
+        .from('customers')
+        .select('*')
+        .eq('account_id', id)
+        .order('created_at', { ascending: false });
+      
+      if (error) {
+        console.error('[Customers] Fetch error:', error);
+      } else {
+        console.log('[Customers] Fetched customers:', data?.length || 0);
+        setCustomers(data || []);
       }
-    }
-    
-    const { data, error } = await supabase
-      .from('customers')
-      .select('*')
-      .order('created_at', { ascending: false });
-    
-    if (error) {
-      console.error('[Customers] Fetch error:', error);
     } else {
-      console.log('[Customers] Fetched customers:', data?.length || 0);
+      console.error('[Customers] Could not identify account:', accError);
+      showAlert('Erro', 'Não foi possível identificar sua conta. Tente recarregar a página.', 'error');
     }
-    setCustomers(data || []);
+    
     setLoading(false);
-  }, []);
+  }, [supabase]);
 
   useEffect(() => {
     const init = async () => {
@@ -86,7 +86,7 @@ export default function CustomersPage() {
     init();
   }, [fetchCustomers]);
 
-  async function handleAddCustomer(e: React.FormEvent) {
+  async function handleSubmitCustomer(e: React.FormEvent) {
     e.preventDefault();
     
     if (!accountId) {
@@ -97,26 +97,60 @@ export default function CustomersPage() {
     console.log('[Customers] Attempting to save customer:', newCustomer);
     
     try {
-      const { data, error } = await supabase.from('customers').insert([{
-        ...newCustomer,
-        account_id: accountId
-      }]).select();
-      
-      if (error) {
-        console.error('[Customers] Insert error:', error);
-        showAlert('Erro', `Erro ao salvar cliente: ${error.message}`, 'error');
-        return;
+      if (editingCustomer) {
+        // Update existing customer
+        const { error } = await supabase
+          .from('customers')
+          .update({
+            name: newCustomer.name,
+            phone: newCustomer.phone
+          })
+          .eq('id', editingCustomer.id);
+
+        if (error) {
+          console.error('[Customers] Update error:', error);
+          showAlert('Erro', `Erro ao atualizar cliente: ${error.message}`, 'error');
+          return;
+        }
+
+        showAlert('Sucesso', 'Cliente atualizado com sucesso!', 'success');
+      } else {
+        // Insert new customer
+        const { data, error } = await supabase.from('customers').insert([{
+          ...newCustomer,
+          account_id: accountId
+        }]).select();
+        
+        if (error) {
+          console.error('[Customers] Insert error:', error);
+          showAlert('Erro', `Erro ao salvar cliente: ${error.message}`, 'error');
+          return;
+        }
+
+        console.log('[Customers] Successfully saved:', data);
+        showAlert('Sucesso', 'Cliente cadastrado com sucesso!', 'success');
       }
 
-      console.log('[Customers] Successfully saved:', data);
       setNewCustomer({ name: '', phone: '' });
+      setEditingCustomer(null);
       setIsModalOpen(false);
       fetchCustomers();
-      showAlert('Sucesso', 'Cliente cadastrado com sucesso!', 'success');
     } catch (err) {
       console.error('[Customers] Unexpected error:', err);
       showAlert('Erro', 'Erro inesperado ao salvar cliente.', 'error');
     }
+  }
+
+  function openEditModal(customer: any) {
+    setEditingCustomer(customer);
+    setNewCustomer({ name: customer.name, phone: customer.phone });
+    setIsModalOpen(true);
+  }
+
+  function openAddModal() {
+    setEditingCustomer(null);
+    setNewCustomer({ name: '', phone: '' });
+    setIsModalOpen(true);
   }
 
   async function handleDeleteCustomer(id: string) {
@@ -152,7 +186,7 @@ export default function CustomersPage() {
           )}
         </div>
         <button 
-          onClick={() => setIsModalOpen(true)}
+          onClick={openAddModal}
           className="bg-indigo-600 text-white px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
         >
           <Plus size={20} />
@@ -210,7 +244,10 @@ export default function CustomersPage() {
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all">
-                      <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all">
+                      <button 
+                        onClick={() => openEditModal(customer)}
+                        className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                      >
                         <Edit2 size={18} />
                       </button>
                       <button 
@@ -228,7 +265,7 @@ export default function CustomersPage() {
         </div>
       </div>
 
-      {/* Modal Novo Cliente */}
+      {/* Modal Cliente */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <motion.div 
@@ -237,10 +274,14 @@ export default function CustomersPage() {
             className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
           >
             <div className="p-6 border-b border-slate-100">
-              <h3 className="text-xl font-bold text-slate-800">Novo Cliente</h3>
-              <p className="text-slate-500 text-sm">Preencha os dados do cliente abaixo.</p>
+              <h3 className="text-xl font-bold text-slate-800">
+                {editingCustomer ? 'Editar Cliente' : 'Novo Cliente'}
+              </h3>
+              <p className="text-slate-500 text-sm">
+                {editingCustomer ? 'Atualize os dados do cliente abaixo.' : 'Preencha os dados do cliente abaixo.'}
+              </p>
             </div>
-            <form onSubmit={handleAddCustomer} className="p-6 space-y-4">
+            <form onSubmit={handleSubmitCustomer} className="p-6 space-y-4">
               <div className="space-y-1">
                 <label className="text-sm font-medium text-slate-700">Nome Completo</label>
                 <input 

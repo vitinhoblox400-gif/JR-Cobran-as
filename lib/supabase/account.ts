@@ -1,7 +1,30 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from './admin';
+import { getAccountAction } from './account-actions';
 
 export async function getAccount(supabase: SupabaseClient) {
+  // If running in browser, use server action to get account
+  if (typeof window !== 'undefined') {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const accessToken = session?.access_token;
+      const result = await getAccountAction(accessToken);
+      
+      if (result.error) {
+        return { user: null, account: null, accountId: null, error: result.error };
+      }
+      
+      return {
+        user: session?.user || null,
+        accountId: result.accountId,
+        account: result.account
+      };
+    } catch (e) {
+      console.error('[getAccount] Server action failed:', e);
+      // Fallback to local logic if server action fails
+    }
+  }
+
   let userResponse;
   try {
     userResponse = await supabase.auth.getUser();
@@ -25,18 +48,54 @@ export async function getAccount(supabase: SupabaseClient) {
   // If still no user, return a default account (the first one found)
   if (!user) {
     console.log('[getAccount] No user found, fetching default account...');
-    const { data: accounts, error: accError } = await supabaseAdmin
+    let { data: accounts, error: accError } = await supabaseAdmin
       .from('accounts')
       .select('*')
       .limit(1);
     
+    // If no accounts exist, create a global default one
+    if (!accError && (!accounts || accounts.length === 0)) {
+      console.log('[getAccount] No accounts in database, creating global default...');
+      
+      // Try with slug first
+      const { data: newAccount, error: createError } = await supabaseAdmin
+        .from('accounts')
+        .insert({ 
+          name: 'Empresa Padrão',
+          slug: 'default-' + Math.random().toString(36).substring(2, 7)
+        })
+        .select()
+        .single();
+      
+      if (!createError && newAccount) {
+        accounts = [newAccount];
+      } else {
+        console.warn('[getAccount] Failed to create account with slug, trying without slug...', createError);
+        // Try without slug in case column is missing
+        const { data: newAccountNoSlug, error: createErrorNoSlug } = await supabaseAdmin
+          .from('accounts')
+          .insert({ 
+            name: 'Empresa Padrão'
+          })
+          .select()
+          .single();
+          
+        if (!createErrorNoSlug && newAccountNoSlug) {
+          accounts = [newAccountNoSlug];
+        } else {
+          accError = createErrorNoSlug || createError;
+        }
+      }
+    }
+
     if (accError || !accounts || accounts.length === 0) {
-      console.error('[getAccount] No accounts found in database:', accError);
+      const errorMsg = accError ? (typeof accError === 'object' ? JSON.stringify(accError) : accError) : 'Nenhuma conta encontrada ou criada.';
+      console.error('[getAccount] No accounts found or created:', errorMsg);
       return { 
         user: null, 
         account: null, 
         accountId: null, 
-        error: 'Nenhuma conta configurada no sistema.' 
+        error: `Nenhuma conta configurada no sistema. Detalhes: ${errorMsg}` 
       };
     }
 

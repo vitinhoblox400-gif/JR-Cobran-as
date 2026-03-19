@@ -123,3 +123,47 @@ export async function sendWhatsAppMessage(phone: string, message: string, instan
     return { status: 'FAILED', error: typeof errorData === 'string' ? errorData : JSON.stringify(errorData), response: errorData };
   }
 }
+
+/**
+ * Envia uma mídia (imagem, pdf, etc) via Evolution API
+ */
+export async function sendWhatsAppMedia(phone: string, mediaUrl: string, caption: string = '', instanceName?: string) {
+  const baseUrl = normalizeUrl(API_URL);
+  const targetInstance = instanceName || process.env.EVOLUTION_INSTANCE;
+  
+  if (!baseUrl || !API_KEY || !targetInstance) {
+    return { status: 'FAILED', error: 'Configuração incompleta', response: null };
+  }
+
+  const sanitizedInstance = targetInstance.trim().replace(/\s+/g, '_');
+  const cleanNumber = formatPhone(phone);
+
+  try {
+    const url = `${baseUrl}/message/sendMedia/${sanitizedInstance}`;
+    
+    const payload = {
+      number: cleanNumber,
+      mediaMessage: {
+        mediatype: 'image',
+        caption: caption,
+        media: mediaUrl
+      }
+    };
+
+    const response = await axios.post(
+      url,
+      payload,
+      {
+        headers: {
+          apikey: API_KEY,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+    return { status: 'SENT', response: response.data };
+  } catch (error: any) {
+    const errorData = error.response?.data || error.message;
+    console.error('[WhatsApp Media] Error:', errorData);
+    return { status: 'FAILED', error: JSON.stringify(errorData), response: errorData };
+  }
+}

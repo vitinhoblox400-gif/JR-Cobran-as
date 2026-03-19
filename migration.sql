@@ -24,9 +24,12 @@ CREATE TABLE IF NOT EXISTS profiles (
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES accounts(id) ON DELETE CASCADE;
 -- Invoices
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES accounts(id) ON DELETE CASCADE;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS scheduled_time TIME;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS scheduled_template_key TEXT;
 -- Message Templates
 ALTER TABLE message_templates DROP CONSTRAINT IF EXISTS message_templates_key_key;
 ALTER TABLE message_templates ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES accounts(id) ON DELETE CASCADE;
+ALTER TABLE message_templates ADD COLUMN IF NOT EXISTS name TEXT;
 ALTER TABLE message_templates ADD CONSTRAINT message_templates_account_key_unique UNIQUE (account_id, key);
 -- Message Logs
 ALTER TABLE message_logs ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES accounts(id) ON DELETE CASCADE;
@@ -103,10 +106,16 @@ BEGIN
   VALUES (new.id, new_account_id, new.raw_user_meta_data->>'full_name', new.email);
 
   -- Create default templates for the new account
-  INSERT INTO public.message_templates (account_id, key, text) VALUES 
-  (new_account_id, 'before_due', 'Olá {{nome}}, passando para lembrar que sua cobrança de {{descricao}} no valor de R$ {{valor}} vence em {{data_vencimento}}.'),
-  (new_account_id, 'after_due', 'Olá {{nome}}, sua cobrança de {{descricao}} no valor de R$ {{valor}} venceu em {{data_vencimento}} e ainda consta em aberto. Assim que pagar, me avise.'),
-  (new_account_id, 'paid_confirmation', 'Olá {{nome}}, pagamento confirmado com sucesso. Obrigado pela preferência! Qualquer coisa estou à disposição.');
+  INSERT INTO public.message_templates (account_id, key, name, text) VALUES 
+  (new_account_id, 'before_due', 'Lembrete de Vencimento', 'Olá {{nome}}, passando para lembrar que sua cobrança de {{descricao}} no valor de R$ {{valor}} vence em {{data_vencimento}}.'),
+  (new_account_id, 'before_due_2d', 'Lembrete (2 dias antes)', 'Olá {{nome}}, sua cobrança de {{descricao}} vence em 2 dias ({{data_vencimento}}).'),
+  (new_account_id, 'before_due_1d', 'Lembrete (1 dia antes)', 'Olá {{nome}}, sua cobrança de {{descricao}} vence amanhã ({{data_vencimento}}).'),
+  (new_account_id, 'due_today', 'Vence Hoje', 'Olá {{nome}}, sua cobrança de {{descricao}} no valor de R$ {{valor}} vence hoje! Assim que pagar, me avise.'),
+  (new_account_id, 'after_due', 'Cobrança de Atraso', 'Olá {{nome}}, sua cobrança de {{descricao}} no valor de R$ {{valor}} venceu em {{data_vencimento}} e ainda consta em aberto. Assim que pagar, me avise.'),
+  (new_account_id, 'after_due_1d', 'Atraso (1 dia)', 'Olá {{nome}}, sua cobrança de {{descricao}} está atrasada há 1 dia.'),
+  (new_account_id, 'after_due_3d', 'Atraso (3 dias)', 'Olá {{nome}}, sua cobrança de {{descricao}} está atrasada há 3 dias.'),
+  (new_account_id, 'after_due_7d', 'Atraso (7 dias)', 'Olá {{nome}}, sua cobrança de {{descricao}} está atrasada há 7 dias.'),
+  (new_account_id, 'paid_confirmation', 'Pagamento Confirmado', 'Olá {{nome}}, pagamento confirmado com sucesso. Obrigado pela preferência! Qualquer coisa estou à disposição.');
 
   RETURN new;
 END;
@@ -117,3 +126,10 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- 7. Update existing templates with names if they are null
+UPDATE message_templates SET name = 'Lembrete de Vencimento' WHERE key = 'before_due' AND name IS NULL;
+UPDATE message_templates SET name = 'Vence Hoje' WHERE key = 'due_today' AND name IS NULL;
+UPDATE message_templates SET name = 'Cobrança de Atraso' WHERE key = 'after_due' AND name IS NULL;
+UPDATE message_templates SET name = 'Pagamento Confirmado' WHERE key = 'paid_confirmation' AND name IS NULL;
+UPDATE message_templates SET name = key WHERE name IS NULL;

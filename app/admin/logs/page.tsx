@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { 
   History, 
@@ -19,13 +19,13 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function LogsPage() {
+  const supabase = useMemo(() => createClient(), []);
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [kindFilter, setKindFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [expandedLog, setExpandedLog] = useState<string | null>(null);
-  const supabase = createClient();
 
   const fetchLogs = React.useCallback(async () => {
     let query = supabase
@@ -68,9 +68,15 @@ export default function LogsPage() {
 
   const getKindLabel = (kind: string) => {
     switch (kind) {
-      case 'before_due': return 'Lembrete Pré';
-      case 'after_due': return 'Cobrança Pós';
-      case 'paid_confirmation': return 'Confirmação';
+      case 'before_due': return 'Lembrete de Vencimento';
+      case 'before_due_2d': return 'Lembrete (2 dias antes)';
+      case 'before_due_1d': return 'Lembrete (1 dia antes)';
+      case 'due_today': return 'Vence Hoje';
+      case 'after_due': return 'Cobrança de Atraso';
+      case 'after_due_1d': return 'Atraso (1 dia)';
+      case 'after_due_3d': return 'Atraso (3 dias)';
+      case 'after_due_7d': return 'Atraso (7 dias)';
+      case 'paid_confirmation': return 'Pagamento Confirmado';
       default: return kind;
     }
   };
@@ -111,9 +117,10 @@ export default function LogsPage() {
                 onChange={(e) => setKindFilter(e.target.value)}
               >
                 <option value="all">Todos Tipos</option>
-                <option value="before_due">Lembrete Pré</option>
-                <option value="after_due">Cobrança Pós</option>
-                <option value="paid_confirmation">Confirmação</option>
+                <option value="before_due">Lembrete de Vencimento</option>
+                <option value="due_today">Vence Hoje</option>
+                <option value="after_due">Cobrança de Atraso</option>
+                <option value="paid_confirmation">Pagamento Confirmado</option>
               </select>
             </div>
             <select 

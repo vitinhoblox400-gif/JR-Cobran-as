@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { getAccount } from '@/lib/supabase/account';
 import { 
   Users, 
   FileText, 
@@ -10,10 +11,12 @@ import {
   TrendingUp,
   ArrowUpRight,
   MessageSquare,
+  AlertCircle
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
 export default function Dashboard() {
+  const supabase = useMemo(() => createClient(), []);
   const [stats, setStats] = useState({
     totalCustomers: 0,
     pendingInvoices: 0,
@@ -23,22 +26,31 @@ export default function Dashboard() {
   const [recentActivity, setRecentActivity] = useState<any[]>([]);
   const [upcomingDue, setUpcomingDue] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const supabase = createClient();
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     async function fetchStats() {
       setLoading(true);
+      setError(null);
       try {
+        const { accountId, error: accError } = await getAccount(supabase);
+        
+        if (accError || !accountId) {
+          setError(accError || 'Não foi possível identificar sua conta.');
+          setLoading(false);
+          return;
+        }
+
         const [
           { count: customersCount },
           { data: invoices },
           { data: recentLogs },
           { data: upcoming }
         ] = await Promise.all([
-          supabase.from('customers').select('*', { count: 'exact', head: true }),
-          supabase.from('invoices').select('amount, status'),
-          supabase.from('message_logs').select('*, customers(name)').order('created_at', { ascending: false }).limit(5),
-          supabase.from('invoices').select('*, customers(name)').eq('status', 'pending').order('due_date', { ascending: true }).limit(5)
+          supabase.from('customers').select('*', { count: 'exact', head: true }).eq('account_id', accountId),
+          supabase.from('invoices').select('amount, status').eq('account_id', accountId),
+          supabase.from('message_logs').select('*, customers(name)').eq('account_id', accountId).order('created_at', { ascending: false }).limit(5),
+          supabase.from('invoices').select('*, customers(name)').eq('account_id', accountId).eq('status', 'pending').order('due_date', { ascending: true }).limit(5)
         ]);
 
         const pending = invoices?.filter(i => i.status === 'pending') || [];
@@ -55,6 +67,7 @@ export default function Dashboard() {
         setUpcomingDue(upcoming || []);
       } catch (error) {
         console.error('Error fetching stats:', error);
+        setError('Erro ao carregar estatísticas.');
       } finally {
         setLoading(false);
       }
@@ -71,6 +84,23 @@ export default function Dashboard() {
   ];
 
   if (loading) return <div className="flex items-center justify-center h-full">Carregando...</div>;
+
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full space-y-4">
+        <div className="bg-rose-50 text-rose-600 p-4 rounded-2xl border border-rose-100 flex items-center gap-3">
+          <AlertCircle size={24} />
+          <p className="font-medium">{error}</p>
+        </div>
+        <button 
+          onClick={() => window.location.reload()}
+          className="text-indigo-600 font-bold hover:underline"
+        >
+          Tentar novamente
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">

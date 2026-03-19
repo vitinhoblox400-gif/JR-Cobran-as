@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS invoices (
   amount DECIMAL(10,2) NOT NULL,
   due_date DATE NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending', -- pending, paid, cancelled
+  payment_method TEXT, -- dinheiro, pix
+  payment_details TEXT,
+  payment_proof_url TEXT,
+  payment_date DATE,
   created_at TIMESTAMPTZ DEFAULT now()
 );
 

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import React, { useEffect, useState, useMemo } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import { getAccount } from '@/lib/supabase/account';
 import { 
   FileText, 
   Plus, 
@@ -16,14 +17,18 @@ import {
   User,
   Trash2,
   Send,
+  Edit,
   ArrowLeft,
   Loader2,
-  AlertTriangle
+  AlertTriangle,
+  Upload,
+  Image as ImageIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Modal } from '@/app/components/ui/Modal';
 
 export default function InvoicesPage() {
+  const supabase = useMemo(() => createClient(), []);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -31,6 +36,7 @@ export default function InvoicesPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingInvoice, setEditingInvoice] = useState<any>(null);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
@@ -38,6 +44,13 @@ export default function InvoicesPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isAutoProcessing, setIsAutoProcessing] = useState(false);
+  
+  // Payment confirmation fields
+  const [paymentMethod, setPaymentMethod] = useState<'dinheiro' | 'pix'>('pix');
+  const [paymentDetails, setPaymentDetails] = useState('');
+  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paymentProof, setPaymentProof] = useState<File | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
   
   const [alertConfig, setAlertConfig] = useState<{
     isOpen: boolean;
@@ -63,47 +76,49 @@ export default function InvoicesPage() {
     description: '',
     amount: '',
     due_date: '',
+    scheduled_time: '09:00',
+    scheduled_template_key: 'before_due'
   });
   const [accountId, setAccountId] = useState<string | null>(null);
+  const [availableTemplates, setAvailableTemplates] = useState<any[]>([]);
 
-  async function fetchData() {
+  const fetchData = React.useCallback(async () => {
     setLoading(true);
     try {
-      // Get current user's account
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('account_id')
-          .eq('id', user.id)
-          .single();
+      // Get current user's account using the robust helper
+      const { accountId: id, error: accError } = await getAccount(supabase);
+      if (id) {
+        setAccountId(id);
         
-        if (profile) {
-          setAccountId(profile.account_id);
-        }
-      }
+        const [
+          { data: invData },
+          { data: custData },
+          { data: tempData }
+        ] = await Promise.all([
+          supabase.from('invoices').select('*, customers(*)').eq('account_id', id).order('due_date', { ascending: true }),
+          supabase.from('customers').select('*').eq('account_id', id).order('name', { ascending: true }),
+          supabase.from('message_templates').select('*').eq('account_id', id).order('key', { ascending: true })
+        ]);
 
-      const [
-        { data: invData },
-        { data: custData }
-      ] = await Promise.all([
-        supabase.from('invoices').select('*, customers(*)').order('due_date', { ascending: true }),
-        supabase.from('customers').select('*').order('name', { ascending: true })
-      ]);
-      setInvoices(invData || []);
-      setCustomers(custData || []);
+        setInvoices(invData || []);
+        setCustomers(custData || []);
+        setAvailableTemplates(tempData || []);
+      } else {
+        console.error('[Invoices] Could not identify account:', accError);
+        showAlert('Erro de Configuração', accError || 'Não foi possível identificar sua conta. Verifique as chaves do Supabase nas configurações.', 'error');
+      }
     } catch (err) {
       console.error('[Invoices] Fetch error:', err);
     } finally {
       setLoading(false);
     }
-  }
+  }, [supabase]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
 
-  async function handleAddInvoice(e: React.FormEvent) {
+  async function handleSubmitInvoice(e: React.FormEvent) {
     e.preventDefault();
     
     if (!accountId) {
@@ -111,20 +126,65 @@ export default function InvoicesPage() {
       return;
     }
 
-    const { error } = await supabase.from('invoices').insert([{
-      ...newInvoice,
+    // Check if columns exist by trying to select them
+    const { error: checkError } = await supabase.from('invoices').select('scheduled_time').limit(1);
+    const hasScheduledFields = !checkError;
+    
+    const invoiceData: any = {
+      customer_id: newInvoice.customer_id,
+      description: newInvoice.description,
+      amount: parseFloat(newInvoice.amount.toString().replace(',', '.')),
+      due_date: newInvoice.due_date,
       account_id: accountId,
-      amount: parseFloat(newInvoice.amount.replace(',', '.'))
-    }]);
+    };
 
-    if (!error) {
-      setNewInvoice({ customer_id: '', description: '', amount: '', due_date: '' });
-      setIsModalOpen(false);
-      fetchData();
-      showAlert('Sucesso', 'Cobrança criada com sucesso!', 'success');
+    if (hasScheduledFields) {
+      invoiceData.scheduled_time = newInvoice.scheduled_time || '09:00';
+      invoiceData.scheduled_template_key = newInvoice.scheduled_template_key || 'before_due';
+    }
+
+    if (editingInvoice) {
+      const { error } = await supabase
+        .from('invoices')
+        .update(invoiceData)
+        .eq('id', editingInvoice.id);
+
+      if (!error) {
+        setEditingInvoice(null);
+        setNewInvoice({ 
+          customer_id: '', 
+          description: '', 
+          amount: '', 
+          due_date: '',
+          scheduled_time: '09:00',
+          scheduled_template_key: 'before_due'
+        });
+        setIsModalOpen(false);
+        fetchData();
+        showAlert('Sucesso', 'Cobrança atualizada com sucesso!', 'success');
+      } else {
+        console.error('[Invoices] Update error:', error);
+        showAlert('Erro', `Erro ao atualizar cobrança: ${error.message || JSON.stringify(error)}`, 'error');
+      }
     } else {
-      console.error('[Invoices] Insert error:', error);
-      showAlert('Erro', `Erro ao criar cobrança: ${error.message}`, 'error');
+      const { error } = await supabase.from('invoices').insert([invoiceData]);
+
+      if (!error) {
+        setNewInvoice({ 
+          customer_id: '', 
+          description: '', 
+          amount: '', 
+          due_date: '',
+          scheduled_time: '09:00',
+          scheduled_template_key: 'before_due'
+        });
+        setIsModalOpen(false);
+        fetchData();
+        showAlert('Sucesso', 'Cobrança criada com sucesso!', 'success');
+      } else {
+        console.error('[Invoices] Insert error:', error);
+        showAlert('Erro', `Erro ao criar cobrança: ${error.message || JSON.stringify(error)}`, 'error');
+      }
     }
   }
 
@@ -133,24 +193,59 @@ export default function InvoicesPage() {
     setIsProcessing(true);
     
     try {
+      let proofUrl = null;
+      if (paymentMethod === 'pix' && paymentProof) {
+        setIsUploading(true);
+        const fileExt = paymentProof.name.split('.').pop();
+        const fileName = `${selectedInvoice.id}_${Date.now()}.${fileExt}`;
+        const filePath = `proofs/${fileName}`;
+        
+        const { error: uploadError } = await supabase.storage
+          .from('payment_proofs')
+          .upload(filePath, paymentProof);
+          
+        if (uploadError) {
+          console.error('[Invoices] Upload error:', uploadError);
+          // If bucket doesn't exist, we might get an error.
+          // In a real app, we'd ensure the bucket exists.
+        } else {
+          const { data: { publicUrl } } = supabase.storage
+            .from('payment_proofs')
+            .getPublicUrl(filePath);
+          proofUrl = publicUrl;
+        }
+      }
+
       const res = await fetch('/api/invoices/confirm-paid', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ invoiceId: selectedInvoice.id }),
+        body: JSON.stringify({ 
+          invoiceId: selectedInvoice.id,
+          paymentMethod,
+          paymentDetails: paymentMethod === 'dinheiro' ? paymentDetails : null,
+          paymentDate,
+          paymentProofUrl: proofUrl
+        }),
       });
 
       if (res.ok) {
         setIsConfirmModalOpen(false);
         setSelectedInvoice(null);
+        setPaymentMethod('pix');
+        setPaymentDetails('');
+        setPaymentProof(null);
         fetchData();
+        showAlert('Sucesso', 'Pagamento confirmado e mensagem enviada!', 'success');
       } else {
-        showAlert('Erro', 'Erro ao confirmar pagamento.', 'error');
+        const data = await res.json();
+        showAlert('Erro', data.error || 'Erro ao confirmar pagamento.', 'error');
       }
     } catch (error) {
       console.error(error);
       showAlert('Erro', 'Erro de conexão.', 'error');
     } finally {
       setIsProcessing(false);
+      setIsUploading(false);
     }
   }
 
@@ -258,16 +353,16 @@ export default function InvoicesPage() {
   async function handleAutoBilling() {
     showAlert(
       'Processar Automático',
-      'Deseja processar as cobranças automáticas agora? O sistema enviará mensagens para todas as faturas vencidas ou que vencem hoje.',
+      'Deseja processar as cobranças automáticas agora? O sistema enviará mensagens para todas as faturas agendadas para o horário atual ou anterior que ainda não foram enviadas hoje.',
       'confirm',
       async () => {
         setIsAutoProcessing(true);
         try {
-          const res = await fetch('/api/cron/billing?manual=true');
+          const res = await fetch('/api/cron/run-messages?manual=true');
           const data = await res.json();
           
           if (res.ok) {
-            showAlert('Concluído', `Processamento concluído! ${data.processed} mensagens enviadas.`, 'success');
+            showAlert('Concluído', `Processamento concluído! ${data.messages_sent} mensagens enviadas.`, 'success');
             fetchData();
           } else {
             showAlert('Erro', data.error || 'Erro ao processar cobranças.', 'error');
@@ -365,6 +460,7 @@ export default function InvoicesPage() {
                 <th className="px-6 py-4">Cliente / Descrição</th>
                 <th className="px-6 py-4">Valor</th>
                 <th className="px-6 py-4">Vencimento</th>
+                <th className="px-6 py-4">Agendamento</th>
                 <th className="px-6 py-4">Status</th>
                 <th className="px-6 py-4 text-right">Ações</th>
               </tr>
@@ -394,12 +490,41 @@ export default function InvoicesPage() {
                     </div>
                   </td>
                   <td className="px-6 py-4">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-1 rounded-lg w-fit">
+                        <Clock size={12} />
+                        {inv.scheduled_time?.substring(0, 5) || '09:00'}
+                      </div>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
+                        {availableTemplates.find(t => t.key === inv.scheduled_template_key)?.name || inv.scheduled_template_key || 'Lembrete de Vencimento'}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
                     {getStatusBadge(inv.status, inv.due_date)}
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
                       {inv.status === 'pending' && (
                         <>
+                          <button 
+                            onClick={() => {
+                              setEditingInvoice(inv);
+                              setNewInvoice({
+                                customer_id: inv.customer_id,
+                                description: inv.description,
+                                amount: inv.amount.toString(),
+                                due_date: inv.due_date,
+                                scheduled_time: inv.scheduled_time?.substring(0, 5) || '09:00',
+                                scheduled_template_key: inv.scheduled_template_key || 'before_due'
+                              });
+                              setIsModalOpen(true);
+                            }}
+                            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                            title="Editar Cobrança"
+                          >
+                            <Edit size={18} />
+                          </button>
                           <button 
                             onClick={() => {
                               setSelectedInvoice(inv);
@@ -445,10 +570,14 @@ export default function InvoicesPage() {
             className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
           >
             <div className="p-6 border-b border-slate-100">
-              <h3 className="text-xl font-bold text-slate-800">Nova Cobrança</h3>
-              <p className="text-slate-500 text-sm">Crie uma nova fatura para um cliente.</p>
+              <h3 className="text-xl font-bold text-slate-800">
+                {editingInvoice ? 'Editar Cobrança' : 'Nova Cobrança'}
+              </h3>
+              <p className="text-slate-500 text-sm">
+                {editingInvoice ? 'Atualize os dados da fatura.' : 'Crie uma nova fatura para um cliente.'}
+              </p>
             </div>
-            <form onSubmit={handleAddInvoice} className="p-6 space-y-4">
+            <form onSubmit={handleSubmitInvoice} className="p-6 space-y-4">
               <div className="space-y-1">
                 <label className="text-sm font-medium text-slate-700">Cliente</label>
                 <select 
@@ -495,10 +624,52 @@ export default function InvoicesPage() {
                   />
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-500 uppercase">Hora do Envio</label>
+                  <input 
+                    type="time" 
+                    required
+                    className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    value={newInvoice.scheduled_time}
+                    onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_time: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-500 uppercase">Mensagem (Template)</label>
+                  <select 
+                    required
+                    className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    value={newInvoice.scheduled_template_key}
+                    onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_template_key: e.target.value })}
+                  >
+                    {availableTemplates.map(t => (
+                      <option key={t.key} value={t.key}>
+                        {t.name || t.key}
+                      </option>
+                    ))}
+                    {availableTemplates.length === 0 && (
+                      <option value="before_due">Lembrete de Vencimento</option>
+                    )}
+                  </select>
+                </div>
+              </div>
               <div className="flex items-center gap-3 pt-4">
                 <button 
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={() => {
+                    setIsModalOpen(false);
+                    setEditingInvoice(null);
+                    setNewInvoice({ 
+                      customer_id: '', 
+                      description: '', 
+                      amount: '', 
+                      due_date: '',
+                      scheduled_time: '09:00',
+                      scheduled_template_key: 'before_due'
+                    });
+                  }}
                   className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all"
                 >
                   Cancelar
@@ -507,7 +678,7 @@ export default function InvoicesPage() {
                   type="submit"
                   className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
                 >
-                  Criar Cobrança
+                  {editingInvoice ? 'Salvar Alterações' : 'Criar Cobrança'}
                 </button>
               </div>
             </form>
@@ -523,39 +694,121 @@ export default function InvoicesPage() {
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden"
+              className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
             >
-              <div className="p-8 text-center space-y-4">
-                <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-2">
-                  <DollarSign size={32} />
+              <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center">
+                    <DollarSign size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-slate-800">Confirmar Pagamento</h3>
+                    <p className="text-slate-500 text-xs">Preencha os detalhes do recebimento.</p>
+                  </div>
                 </div>
-                <h3 className="text-xl font-bold text-slate-800">Confirmar Pagamento?</h3>
-                <p className="text-slate-500 text-sm">
-                  Tem certeza que deseja confirmar o pagamento desta cobrança? Uma mensagem de agradecimento será enviada automaticamente via WhatsApp.
-                </p>
-                <div className="bg-slate-50 p-4 rounded-xl text-left space-y-1">
-                  <p className="text-xs text-slate-400 uppercase font-semibold">Detalhes</p>
-                  <p className="text-sm font-medium text-slate-700">{selectedInvoice?.customers.name}</p>
-                  <p className="text-sm text-slate-600">{selectedInvoice?.description}</p>
+                <div className="text-right">
+                  <p className="text-xs text-slate-400 uppercase font-bold">Valor</p>
                   <p className="text-lg font-bold text-indigo-600">
                     {Number(selectedInvoice?.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                   </p>
                 </div>
               </div>
-              <div className="p-6 bg-slate-50 flex items-center gap-3">
+
+              <div className="p-6 space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Forma de Pagamento</label>
+                    <select 
+                      className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-medium"
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as any)}
+                    >
+                      <option value="pix">PIX</option>
+                      <option value="dinheiro">Dinheiro</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Data do Pagamento</label>
+                    <input 
+                      type="date"
+                      className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-medium"
+                      value={paymentDate}
+                      onChange={(e) => setPaymentDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {paymentMethod === 'dinheiro' ? (
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Observações / Detalhes</label>
+                    <textarea 
+                      placeholder="Ex: Recebido em mãos, troco para R$ 50..."
+                      className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all min-h-[80px] resize-none"
+                      value={paymentDetails}
+                      onChange={(e) => setPaymentDetails(e.target.value)}
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Comprovante (Opcional)</label>
+                    <div className="relative">
+                      <input 
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        id="payment-proof"
+                        onChange={(e) => setPaymentProof(e.target.files?.[0] || null)}
+                      />
+                      <label 
+                        htmlFor="payment-proof"
+                        className="flex items-center justify-center gap-2 w-full px-4 py-4 border-2 border-dashed border-slate-200 rounded-xl hover:border-indigo-400 hover:bg-indigo-50 transition-all cursor-pointer group"
+                      >
+                        {paymentProof ? (
+                          <div className="flex items-center gap-2 text-indigo-600 font-medium">
+                            <ImageIcon size={18} />
+                            <span className="text-sm truncate max-w-[200px]">{paymentProof.name}</span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-center gap-1 text-slate-400 group-hover:text-indigo-500">
+                            <Upload size={24} />
+                            <span className="text-xs font-bold uppercase">Upload do Comprovante</span>
+                          </div>
+                        )}
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                <div className="bg-amber-50 p-4 rounded-xl flex gap-3">
+                  <AlertTriangle size={18} className="text-amber-600 shrink-0" />
+                  <p className="text-xs text-amber-700 leading-relaxed">
+                    Ao confirmar, o status da fatura mudará para <strong>Pago</strong> e uma mensagem automática de confirmação será enviada para o cliente via WhatsApp.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-6 bg-slate-50 border-t border-slate-100 flex items-center gap-3">
                 <button 
                   disabled={isProcessing}
-                  onClick={() => setIsConfirmModalOpen(false)}
-                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-medium hover:bg-white transition-all disabled:opacity-50"
+                  onClick={() => {
+                    setIsConfirmModalOpen(false);
+                    setPaymentProof(null);
+                  }}
+                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-white transition-all disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button 
                   disabled={isProcessing}
                   onClick={handleConfirmPayment}
-                  className="flex-1 px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-medium hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-100 disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="flex-1 px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-bold hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-100 disabled:opacity-50 flex items-center justify-center gap-2"
                 >
-                  {isProcessing ? 'Processando...' : 'Sim, Confirmar'}
+                  {isProcessing ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" />
+                      {isUploading ? 'Enviando...' : 'Processando...'}
+                    </>
+                  ) : 'Confirmar Pagamento'}
                 </button>
               </div>
             </motion.div>
@@ -589,17 +842,7 @@ export default function InvoicesPage() {
               <div className="p-6 bg-slate-50 space-y-4 max-h-[500px] overflow-y-auto">
                 {!selectedTemplate ? (
                   <div className="space-y-3">
-                    {[
-                      { key: 'before_due', label: 'Lembrete: Vencimento (Padrão)' },
-                      { key: 'after_due', label: 'Cobrança: Atraso (Padrão)' },
-                      { key: 'before_due_2d', label: 'Lembrete: 2 Dias Antes' },
-                      { key: 'before_due_1d', label: 'Lembrete: 1 Dia Antes' },
-                      { key: 'due_today', label: 'Aviso: Vencimento Hoje' },
-                      { key: 'after_due_1d', label: 'Cobrança: 1 Dia de Atraso' },
-                      { key: 'after_due_3d', label: 'Cobrança: 3 Dias de Atraso' },
-                      { key: 'after_due_7d', label: 'Cobrança: 7 Dias de Atraso' },
-                      { key: 'paid_confirmation', label: 'Confirmação: Pagamento' },
-                    ].map((item) => (
+                    {availableTemplates.map((item) => (
                       <button 
                         key={item.key}
                         disabled={isProcessing}
@@ -609,10 +852,13 @@ export default function InvoicesPage() {
                         }}
                         className="w-full px-4 py-3 bg-white border border-slate-200 text-slate-700 rounded-xl text-sm font-bold hover:bg-indigo-50 hover:border-indigo-200 transition-all flex items-center justify-between group"
                       >
-                        {item.label}
+                        {item.name || item.key}
                         <Send size={16} className="text-slate-300 group-hover:text-indigo-600" />
                       </button>
                     ))}
+                    {availableTemplates.length === 0 && (
+                      <p className="text-center text-slate-400 text-sm py-4">Nenhum template encontrado.</p>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-4">
