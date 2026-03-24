@@ -26,6 +26,7 @@ export default function WhatsAppPage() {
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [loadingStep, setLoadingStep] = useState<string>('Iniciando...');
   const [isResetting, setIsResetting] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const [alertConfig, setAlertConfig] = useState<{
     isOpen: boolean;
@@ -293,6 +294,40 @@ export default function WhatsAppPage() {
     return () => clearInterval(interval);
   }, [status, fetchStatus]);
 
+  async function handleLogout() {
+    showAlert(
+      'Desconectar Dispositivo',
+      'Isso irá desconectar sua conta do WhatsApp atual desta instância. Você poderá conectar outra conta em seguida. Deseja continuar?',
+      'confirm',
+      async () => {
+        setIsLoggingOut(true);
+        setError(null);
+        try {
+          const res = await fetch('/api/whatsapp/instance', { 
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'logout' })
+          });
+          if (res.ok) {
+            setStatus('loading');
+            setQrCode(null);
+            setLoadingStep('Desconectando...');
+            setTimeout(() => fetchStatus(true), 2000);
+          } else {
+            const data = await res.json();
+            setError(data.error || 'Erro ao desconectar dispositivo.');
+          }
+        } catch (err) {
+          setError('Erro de conexão ao desconectar.');
+        } finally {
+          setIsLoggingOut(false);
+        }
+      },
+      'Desconectar',
+      'Cancelar'
+    );
+  }
+
   async function handleResetInstance() {
     showAlert(
       'Resetar Instância',
@@ -456,11 +491,11 @@ export default function WhatsAppPage() {
               </div>
               {isConnected && (
                 <button 
-                  disabled={isResetting}
-                  onClick={handleResetInstance}
+                  disabled={isLoggingOut || isResetting}
+                  onClick={handleLogout}
                   className="flex items-center justify-center gap-3 px-6 py-3 bg-destructive/10 text-destructive border border-destructive/20 hover:bg-destructive hover:text-destructive-foreground rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all duration-300 disabled:opacity-50"
                 >
-                  {isResetting ? <Loader2 size={18} className="animate-spin" /> : <LogOut size={18} />}
+                  {isLoggingOut ? <Loader2 size={18} className="animate-spin" /> : <LogOut size={18} />}
                   Desconectar Dispositivo
                 </button>
               )}

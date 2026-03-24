@@ -179,6 +179,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(response.data);
     }
 
+    if (action === 'logout') {
+      try {
+        const response = await axios.delete(`${baseUrl}/instance/logout/${instanceName}`, { headers, timeout: 5000 });
+        
+        await supabase.from('whatsapp_instances').update({
+          status: 'disconnected',
+          updated_at: new Date().toISOString(),
+        }).eq('account_id', accountId);
+
+        return NextResponse.json(response.data);
+      } catch (logoutErr: any) {
+        console.error('[WhatsApp Instance] Logout failed:', logoutErr.response?.data || logoutErr.message);
+        return NextResponse.json({ error: logoutErr.response?.data || logoutErr.message }, { status: 500 });
+      }
+    }
+
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
   } catch (error: any) {
     return NextResponse.json({ error: error.response?.data || error.message }, { status: 500 });
