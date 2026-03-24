@@ -88,8 +88,9 @@ export async function GET(req: NextRequest) {
   const todayStr = format(now, 'yyyy-MM-dd');
   const currentHour = now.getHours();
   const currentMinute = now.getMinutes();
+  const isManual = req.nextUrl.searchParams.get('manual') === 'true';
 
-  console.log(`[Cron Run] Time: ${format(now, 'HH:mm:ss')}, Date: ${todayStr}`);
+  console.log(`[Cron Run] Time: ${format(now, 'HH:mm:ss')}, Date: ${todayStr}, Manual: ${isManual}`);
 
   const TEMPLATE_OFFSETS: Record<string, number> = {
     'before_due_2d': 2,
@@ -177,10 +178,19 @@ export async function GET(req: NextRequest) {
         const reminders = invoice.reminders_enabled || [invoice.scheduled_template_key || 'before_due'];
         const scheduledTime = invoice.scheduled_time || '09:00:00';
         const [sHour, sMinute] = (typeof scheduledTime === 'string' && scheduledTime.includes(':') ? scheduledTime : '09:00:00').split(':').map(Number);
-        const isManual = req.nextUrl.searchParams.get('manual') === 'true';
+        // Catch-up logic:
+        // 1. If it's a manual run, process everything.
+        // 2. If it's today's due date, only process if current time >= scheduled time.
+        // 3. If it's a past due date, process it (catch up).
+        const isPastDue = new Date(invoice.due_date + 'T23:59:59') < new Date(todayStr + 'T00:00:00');
+        const isToday = invoice.due_date === todayStr;
+        const isFuture = !isToday && !isPastDue;
 
-        // Only process if it's the scheduled time or later (unless manual run)
-        if (!isManual && (currentHour < sHour || (currentHour === sHour && currentMinute < sMinute))) {
+        if (isFuture && !isManual) {
+          continue;
+        }
+
+        if (isToday && !isManual && (currentHour < sHour || (currentHour === sHour && currentMinute < sMinute))) {
           log(`[Cron Skip] Invoice ${invoice.id}: Scheduled for ${scheduledTime}, current time ${currentHour}:${currentMinute}`);
           results.ignored++;
           continue;

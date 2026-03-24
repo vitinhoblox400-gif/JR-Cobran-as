@@ -53,7 +53,6 @@ export default function CustomersPage() {
       return;
     }
     
-    // Get current user's account using the robust helper
     const { accountId: id, error: accError } = await getAccount(supabase);
     if (id) {
       setAccountId(id);
@@ -67,7 +66,6 @@ export default function CustomersPage() {
       if (error) {
         console.error('[Customers] Fetch error:', error);
       } else {
-        console.log('[Customers] Fetched customers:', data?.length || 0);
         setCustomers(data || []);
       }
     } else {
@@ -94,11 +92,8 @@ export default function CustomersPage() {
       return;
     }
 
-    console.log('[Customers] Attempting to save customer:', newCustomer);
-    
     try {
       if (editingCustomer) {
-        // Update existing customer
         const { error } = await supabase
           .from('customers')
           .update({
@@ -108,26 +103,22 @@ export default function CustomersPage() {
           .eq('id', editingCustomer.id);
 
         if (error) {
-          console.error('[Customers] Update error:', error);
           showAlert('Erro', `Erro ao atualizar cliente: ${error.message}`, 'error');
           return;
         }
 
         showAlert('Sucesso', 'Cliente atualizado com sucesso!', 'success');
       } else {
-        // Insert new customer
-        const { data, error } = await supabase.from('customers').insert([{
+        const { error } = await supabase.from('customers').insert([{
           ...newCustomer,
           account_id: accountId
         }]).select();
         
         if (error) {
-          console.error('[Customers] Insert error:', error);
           showAlert('Erro', `Erro ao salvar cliente: ${error.message}`, 'error');
           return;
         }
 
-        console.log('[Customers] Successfully saved:', data);
         showAlert('Sucesso', 'Cliente cadastrado com sucesso!', 'success');
       }
 
@@ -136,7 +127,6 @@ export default function CustomersPage() {
       setIsModalOpen(false);
       fetchCustomers();
     } catch (err) {
-      console.error('[Customers] Unexpected error:', err);
       showAlert('Erro', 'Erro inesperado ao salvar cliente.', 'error');
     }
   }
@@ -174,34 +164,37 @@ export default function CustomersPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">Clientes</h2>
-          <p className="text-slate-500 text-sm">Gerencie sua base de clientes.</p>
+          <h2 className="text-3xl font-black tracking-tight flex items-center gap-3">
+            <Users className="text-primary" size={32} />
+            Clientes
+          </h2>
+          <p className="text-muted-foreground text-sm font-medium mt-1">Gerencie sua base de clientes.</p>
           {(!process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder')) && (
-            <div className="mt-2 p-2 bg-rose-50 text-rose-600 text-xs rounded-lg border border-rose-100 flex items-center gap-2">
+            <div className="mt-2 p-2 bg-destructive/10 text-destructive text-xs rounded-lg border border-destructive/20 flex items-center gap-2">
               <AlertCircle size={14} />
-              Configuração do Supabase ausente. Verifique as variáveis de ambiente.
+              Configuração do Supabase ausente.
             </div>
           )}
         </div>
         <button 
           onClick={openAddModal}
-          className="bg-indigo-600 text-white px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
+          className="bg-primary text-primary-foreground px-6 py-3 rounded-2xl flex items-center justify-center gap-2 hover:opacity-90 transition-all shadow-lg shadow-primary/20 font-bold uppercase tracking-widest text-xs"
         >
-          <Plus size={20} />
+          <Plus size={20} strokeWidth={3} />
           Novo Cliente
         </button>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center gap-4">
+      <div className="bg-card rounded-[2.5rem] border border-border shadow-2xl overflow-hidden">
+        <div className="p-6 border-b border-border bg-muted/30 flex flex-col md:flex-row md:items-center gap-4">
           <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
             <input 
               type="text" 
               placeholder="Buscar por nome ou telefone..." 
-              className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              className="w-full pl-12 pr-4 py-3 bg-background border border-border rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -211,48 +204,48 @@ export default function CustomersPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
-              <tr className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider">
-                <th className="px-6 py-4">Cliente</th>
-                <th className="px-6 py-4">Telefone</th>
-                <th className="px-6 py-4">Data de Cadastro</th>
-                <th className="px-6 py-4 text-right">Ações</th>
+              <tr className="bg-muted/50 text-muted-foreground text-[10px] font-black uppercase tracking-[0.2em]">
+                <th className="px-8 py-5">Cliente</th>
+                <th className="px-8 py-5">Telefone</th>
+                <th className="px-8 py-5">Data de Cadastro</th>
+                <th className="px-8 py-5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-border">
               {loading ? (
-                <tr><td colSpan={4} className="px-6 py-8 text-center text-slate-400">Carregando...</td></tr>
+                <tr><td colSpan={4} className="px-8 py-12 text-center text-muted-foreground animate-pulse font-bold uppercase tracking-widest text-xs">Carregando Clientes...</td></tr>
               ) : filteredCustomers.length === 0 ? (
-                <tr><td colSpan={4} className="px-6 py-8 text-center text-slate-400">Nenhum cliente encontrado.</td></tr>
+                <tr><td colSpan={4} className="px-8 py-12 text-center text-muted-foreground italic">Nenhum cliente encontrado.</td></tr>
               ) : filteredCustomers.map((customer) => (
-                <tr key={customer.id} className="hover:bg-slate-50/50 transition-all group">
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-sm">
+                <tr key={customer.id} className="hover:bg-muted/30 transition-all group">
+                  <td className="px-8 py-5">
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center font-black text-lg border border-primary/20">
                         {customer.name.charAt(0).toUpperCase()}
                       </div>
-                      <span className="font-medium text-slate-800">{customer.name}</span>
+                      <span className="font-bold text-foreground">{customer.name}</span>
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-slate-600 text-sm">
+                  <td className="px-8 py-5 text-muted-foreground text-sm font-medium">
                     <div className="flex items-center gap-2">
-                      <Phone size={14} className="text-slate-400" />
+                      <Phone size={14} className="text-primary" />
                       {customer.phone}
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-slate-500 text-sm">
+                  <td className="px-8 py-5 text-muted-foreground text-sm font-medium">
                     {new Date(customer.created_at).toLocaleDateString('pt-BR')}
                   </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all">
+                  <td className="px-8 py-5 text-right">
+                    <div className="flex items-center justify-end gap-3 opacity-0 group-hover:opacity-100 transition-all">
                       <button 
                         onClick={() => openEditModal(customer)}
-                        className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                        className="p-3 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-xl transition-all border border-transparent hover:border-primary/20"
                       >
                         <Edit2 size={18} />
                       </button>
                       <button 
                         onClick={() => handleDeleteCustomer(customer.id)}
-                        className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
+                        className="p-3 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl transition-all border border-transparent hover:border-destructive/20"
                       >
                         <Trash2 size={18} />
                       </button>
@@ -266,64 +259,67 @@ export default function CustomersPage() {
       </div>
 
       {/* Modal Cliente */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
-          >
-            <div className="p-6 border-b border-slate-100">
-              <h3 className="text-xl font-bold text-slate-800">
-                {editingCustomer ? 'Editar Cliente' : 'Novo Cliente'}
-              </h3>
-              <p className="text-slate-500 text-sm">
-                {editingCustomer ? 'Atualize os dados do cliente abaixo.' : 'Preencha os dados do cliente abaixo.'}
-              </p>
-            </div>
-            <form onSubmit={handleSubmitCustomer} className="p-6 space-y-4">
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-slate-700">Nome Completo</label>
-                <input 
-                  type="text" 
-                  required
-                  className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                  placeholder="Ex: João Silva"
-                  value={newCustomer.name}
-                  onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })}
-                />
+      <AnimatePresence>
+        {isModalOpen && (
+          <div className="fixed inset-0 bg-background/80 backdrop-blur-md flex items-center justify-center z-50 p-4">
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="bg-card rounded-[2.5rem] w-full max-w-md shadow-2xl border border-border overflow-hidden"
+            >
+              <div className="p-8 border-b border-border bg-muted/30">
+                <h3 className="text-2xl font-black tracking-tight">
+                  {editingCustomer ? 'Editar Cliente' : 'Novo Cliente'}
+                </h3>
+                <p className="text-muted-foreground text-sm font-medium mt-1">
+                  {editingCustomer ? 'Atualize os dados do cliente abaixo.' : 'Preencha os dados do cliente abaixo.'}
+                </p>
               </div>
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-slate-700">WhatsApp (com DDD)</label>
-                <input 
-                  type="text" 
-                  required
-                  className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                  placeholder="Ex: 11999999999"
-                  value={newCustomer.phone}
-                  onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
-                />
-              </div>
-              <div className="flex items-center gap-3 pt-4">
-                <button 
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all"
-                >
-                  Cancelar
-                </button>
-                <button 
-                  type="submit"
-                  className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
-                >
-                  Salvar Cliente
-                </button>
-              </div>
-            </form>
-          </motion.div>
-        </div>
-      )}
-      {/* Modal de Alerta/Confirmação Genérico */}
+              <form onSubmit={handleSubmitCustomer} className="p-8 space-y-6">
+                <div className="space-y-2">
+                  <label className="text-xs font-black uppercase tracking-widest text-muted-foreground">Nome Completo</label>
+                  <input 
+                    type="text" 
+                    required
+                    className="w-full px-5 py-3 bg-background border border-border rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                    placeholder="Ex: João Silva"
+                    value={newCustomer.name}
+                    onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-black uppercase tracking-widest text-muted-foreground">WhatsApp (com DDD)</label>
+                  <input 
+                    type="text" 
+                    required
+                    className="w-full px-5 py-3 bg-background border border-border rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                    placeholder="Ex: 11999999999"
+                    value={newCustomer.phone}
+                    onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
+                  />
+                </div>
+                <div className="flex items-center gap-4 pt-4">
+                  <button 
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="flex-1 px-6 py-3 bg-muted text-muted-foreground rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-muted/80 transition-all"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    type="submit"
+                    className="flex-1 px-6 py-3 bg-primary text-primary-foreground rounded-2xl text-xs font-black uppercase tracking-widest hover:opacity-90 transition-all shadow-lg shadow-primary/20"
+                  >
+                    Salvar
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       <Modal
         isOpen={alertConfig.isOpen}
         onClose={() => setAlertConfig(prev => ({ ...prev, isOpen: false }))}

@@ -431,339 +431,362 @@ export default function InvoicesPage() {
 
   const getStatusBadge = (status: string, dueDate?: string) => {
     if (status === 'paid') {
-      return <span className="bg-emerald-50 text-emerald-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><CheckCircle2 size={12} /> Pago</span>;
+      return <span className="bg-emerald-500/10 text-emerald-500 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-1 w-fit border border-emerald-500/20"><CheckCircle2 size={12} /> Pago</span>;
     }
     
     const isOverdue = dueDate && new Date(dueDate + 'T23:59:59') < new Date();
     
     if (status === 'pending' && isOverdue) {
-      return <span className="bg-rose-50 text-rose-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><AlertCircle size={12} /> Atrasado</span>;
+      return <span className="bg-destructive/10 text-destructive px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-1 w-fit border border-destructive/20"><AlertCircle size={12} /> Atrasado</span>;
     }
 
     if (status === 'pending') {
-      return <span className="bg-amber-50 text-amber-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit"><Clock size={12} /> Pendente</span>;
+      return <span className="bg-amber-500/10 text-amber-500 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-1 w-fit border border-amber-500/20"><Clock size={12} /> Pendente</span>;
     }
 
-    return <span className="bg-slate-50 text-slate-600 px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1 w-fit">{status}</span>;
+    return <span className="bg-muted text-muted-foreground px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-1 w-fit border border-border">{status}</span>;
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-800">Cobranças</h2>
-          <p className="text-slate-500 text-sm">Gerencie faturas e pagamentos.</p>
+    <div className="space-y-10">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="space-y-1">
+          <h2 className="text-3xl font-black tracking-tight flex items-center gap-3">
+            <FileText className="text-primary" size={32} />
+            Cobranças
+          </h2>
+          <p className="text-muted-foreground text-sm font-medium">Gestão inteligente de faturas e automação de mensagens.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
           <button 
             onClick={handleAutoBilling}
             disabled={isAutoProcessing}
-            className="bg-white text-slate-600 border border-slate-200 px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-slate-50 transition-all shadow-sm disabled:opacity-50"
+            className="group relative px-6 py-3 bg-card border border-border text-muted-foreground rounded-2xl flex items-center justify-center gap-3 hover:bg-muted hover:border-primary/50 transition-all duration-300 shadow-xl disabled:opacity-50 overflow-hidden"
           >
-            {isAutoProcessing ? <Loader2 size={18} className="animate-spin text-indigo-600" /> : <Clock size={18} className="text-indigo-600" />}
-            Processar Automático
+            <div className="absolute inset-0 bg-primary/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+            {isAutoProcessing ? <Loader2 size={18} className="animate-spin text-primary" /> : <Clock size={18} className="text-primary group-hover:rotate-12 transition-transform" />}
+            <span className="text-xs font-black uppercase tracking-widest">Processar Agora</span>
           </button>
           <button 
             onClick={() => setIsModalOpen(true)}
-            className="bg-indigo-600 text-white px-4 py-2 rounded-xl flex items-center gap-2 hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-2xl flex items-center justify-center gap-3 hover:opacity-90 active:scale-[0.98] transition-all shadow-lg shadow-primary/25 font-black uppercase tracking-widest text-xs"
           >
-            <Plus size={20} />
+            <Plus size={20} strokeWidth={3} />
             Nova Cobrança
           </button>
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center gap-4">
-          <div className="relative flex-1 min-w-[300px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-            <input 
-              type="text" 
-              placeholder="Buscar por cliente ou descrição..." 
-              className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
+      <div className="grid grid-cols-1 gap-6">
+        <div className="bg-card rounded-[2.5rem] border border-border shadow-2xl overflow-hidden">
+          <div className="p-6 border-b border-border bg-muted/30 flex flex-col lg:flex-row lg:items-center gap-6">
+            <div className="relative flex-1 min-w-[250px] group">
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary transition-colors" size={20} />
+              <input 
+                type="text" 
+                placeholder="Pesquisar por cliente, descrição ou valor..." 
+                className="w-full pl-12 pr-6 py-3.5 bg-background border border-border rounded-2xl text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-300"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-muted rounded-xl text-muted-foreground">
+                  <Filter size={18} />
+                </div>
+                <select 
+                  className="bg-background border border-border rounded-2xl text-sm text-foreground px-6 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all appearance-none cursor-pointer min-w-[160px]"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="all">Todos Status</option>
+                  <option value="pending">Pendentes</option>
+                  <option value="paid">Pagos</option>
+                </select>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Filter size={18} className="text-slate-400" />
-            <select 
-              className="bg-white border border-slate-200 rounded-xl text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="all">Todos Status</option>
-              <option value="pending">Pendentes</option>
-              <option value="paid">Pagos</option>
-            </select>
-          </div>
-        </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider">
-                <th className="px-6 py-4">Cliente / Descrição</th>
-                <th className="px-6 py-4">Valor</th>
-                <th className="px-6 py-4">Vencimento</th>
-                <th className="px-6 py-4">Agendamento</th>
-                <th className="px-6 py-4">Status</th>
-                <th className="px-6 py-4 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-400">Carregando...</td></tr>
-              ) : filteredInvoices.length === 0 ? (
-                <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-400">Nenhuma cobrança encontrada.</td></tr>
-              ) : filteredInvoices.map((inv) => (
-                <tr key={inv.id} className="hover:bg-slate-50/50 transition-all group">
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col">
-                      <span className="font-medium text-slate-800">{inv.customers.name}</span>
-                      <span className="text-xs text-slate-500">{inv.description}</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className="font-semibold text-slate-700">
-                      {Number(inv.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2 text-sm text-slate-600">
-                      <Calendar size={14} className="text-slate-400" />
-                      {new Date(inv.due_date + 'T12:00:00Z').toLocaleDateString('pt-BR')}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-1 rounded-lg w-fit">
-                        <Clock size={12} />
-                        {inv.scheduled_time?.substring(0, 5) || '09:00'}
-                      </div>
-                      <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
-                        {getTemplateTitle(inv.scheduled_template_key || 'before_due')}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    {getStatusBadge(inv.status, inv.due_date)}
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {inv.status === 'pending' && (
-                        <>
-                          <button 
-                            onClick={() => {
-                              setEditingInvoice(inv);
-                              setNewInvoice({
-                                customer_id: inv.customer_id,
-                                description: inv.description,
-                                amount: inv.amount.toString(),
-                                due_date: inv.due_date,
-                                scheduled_time: inv.scheduled_time?.substring(0, 5) || '09:00',
-                                scheduled_template_key: inv.scheduled_template_key || 'before_due',
-                                reminders_enabled: inv.reminders_enabled || ['before_due', 'due_today', 'after_due']
-                              });
-                              setIsModalOpen(true);
-                            }}
-                            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
-                            title="Editar Cobrança"
-                          >
-                            <Edit size={18} />
-                          </button>
-                          <button 
-                            onClick={() => {
-                              setSelectedInvoice(inv);
-                              setIsSendModalOpen(true);
-                            }}
-                            className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
-                            title="Enviar Cobrança Manual"
-                          >
-                            <Send size={18} />
-                          </button>
-                          <button 
-                            onClick={() => {
-                              setSelectedInvoice(inv);
-                              setIsConfirmModalOpen(true);
-                            }}
-                            className="bg-emerald-600 text-white text-xs px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-100"
-                          >
-                            Confirmar Pagamento
-                          </button>
-                        </>
-                      )}
-                      <button 
-                        onClick={() => handleDeleteInvoice(inv.id)}
-                        className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="text-muted-foreground text-[10px] font-black uppercase tracking-[0.2em] border-b border-border bg-muted/50">
+                  <th className="px-8 py-6">Cliente / Descrição</th>
+                  <th className="px-8 py-6">Valor</th>
+                  <th className="px-8 py-6">Vencimento</th>
+                  <th className="px-8 py-6">Agendamento</th>
+                  <th className="px-8 py-6">Status</th>
+                  <th className="px-8 py-6 text-right">Ações</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {loading ? (
+                  <tr><td colSpan={6} className="px-8 py-20 text-center"><Loader2 className="animate-spin text-primary mx-auto mb-2" size={32} /><span className="text-muted-foreground font-bold uppercase tracking-widest text-xs">Sincronizando dados...</span></td></tr>
+                ) : filteredInvoices.length === 0 ? (
+                  <tr><td colSpan={6} className="px-8 py-20 text-center text-muted-foreground font-medium italic">Nenhuma cobrança encontrada no sistema.</td></tr>
+                ) : (
+                  <AnimatePresence mode="popLayout">
+                    {filteredInvoices.map((inv, index) => (
+                      <motion.tr 
+                        key={inv.id}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.95 }}
+                        transition={{ delay: index * 0.05 }}
+                        className="hover:bg-muted/30 transition-all duration-300 group"
+                      >
+                        <td className="px-8 py-6">
+                          <div className="flex items-center gap-4">
+                            <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary font-black text-sm border border-primary/20">
+                              {inv.customers.name.charAt(0)}
+                            </div>
+                            <div className="flex flex-col">
+                              <span className="font-bold text-foreground group-hover:text-primary transition-colors">{inv.customers.name}</span>
+                              <span className="text-xs text-muted-foreground font-medium">{inv.description}</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-8 py-6">
+                          <span className="font-black text-foreground tabular-nums">
+                            {Number(inv.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                          </span>
+                        </td>
+                        <td className="px-8 py-6">
+                          <div className="flex items-center gap-2.5 text-sm text-muted-foreground font-medium">
+                            <Calendar size={14} className="text-primary/50" />
+                            {new Date(inv.due_date + 'T12:00:00Z').toLocaleDateString('pt-BR')}
+                          </div>
+                        </td>
+                        <td className="px-8 py-6">
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex items-center gap-2 text-[11px] font-black text-primary bg-primary/10 border border-primary/20 px-2.5 py-1 rounded-lg w-fit tracking-wider">
+                              <Clock size={12} strokeWidth={3} />
+                              {inv.scheduled_time?.substring(0, 5) || '09:00'}
+                            </div>
+                            <span className="text-[9px] text-muted-foreground uppercase font-black tracking-widest">
+                              {getTemplateTitle(inv.scheduled_template_key || 'before_due')}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-8 py-6">
+                          {getStatusBadge(inv.status, inv.due_date)}
+                        </td>
+                        <td className="px-8 py-6 text-right">
+                          <div className="flex items-center justify-end gap-2 opacity-40 group-hover:opacity-100 transition-opacity duration-300">
+                            {inv.status === 'pending' && (
+                              <>
+                                <button 
+                                  onClick={() => {
+                                    setEditingInvoice(inv);
+                                    setNewInvoice({
+                                      customer_id: inv.customer_id,
+                                      description: inv.description,
+                                      amount: inv.amount.toString(),
+                                      due_date: inv.due_date,
+                                      scheduled_time: inv.scheduled_time?.substring(0, 5) || '09:00',
+                                      scheduled_template_key: inv.scheduled_template_key || 'before_due',
+                                      reminders_enabled: inv.reminders_enabled || ['before_due', 'due_today', 'after_due']
+                                    });
+                                    setIsModalOpen(true);
+                                  }}
+                                  className="p-2.5 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-xl transition-all border border-transparent hover:border-primary/20"
+                                  title="Editar"
+                                >
+                                  <Edit size={18} />
+                                </button>
+                                <button 
+                                  onClick={() => {
+                                    setSelectedInvoice(inv);
+                                    setIsSendModalOpen(true);
+                                  }}
+                                  className="p-2.5 text-primary hover:bg-primary/10 rounded-xl transition-all border border-transparent hover:border-primary/20"
+                                  title="Enviar Agora"
+                                >
+                                  <Send size={18} />
+                                </button>
+                                <button 
+                                  onClick={() => {
+                                    setSelectedInvoice(inv);
+                                    setIsConfirmModalOpen(true);
+                                  }}
+                                  className="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 text-[10px] font-black uppercase tracking-widest px-4 py-2 rounded-xl hover:bg-emerald-500 hover:text-primary-foreground transition-all duration-300"
+                                >
+                                  Confirmar
+                                </button>
+                              </>
+                            )}
+                            <button 
+                              onClick={() => handleDeleteInvoice(inv.id)}
+                              className="p-2.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl transition-all border border-transparent hover:border-destructive/20"
+                            >
+                              <Trash2 size={18} />
+                            </button>
+                          </div>
+                        </td>
+                      </motion.tr>
+                    ))}
+                  </AnimatePresence>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
       {/* Modal Nova Cobrança */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
-          >
-            <div className="p-6 border-b border-slate-100">
-              <h3 className="text-xl font-bold text-slate-800">
-                {editingInvoice ? 'Editar Cobrança' : 'Nova Cobrança'}
-              </h3>
-              <p className="text-slate-500 text-sm">
-                {editingInvoice ? 'Atualize os dados da fatura.' : 'Crie uma nova fatura para um cliente.'}
-              </p>
-            </div>
-            <form onSubmit={handleSubmitInvoice} className="p-6 space-y-4">
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-slate-700">Cliente</label>
-                <select 
-                  required
-                  className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                  value={newInvoice.customer_id}
-                  onChange={(e) => setNewInvoice({ ...newInvoice, customer_id: e.target.value })}
-                >
-                  <option value="">Selecione um cliente</option>
-                  {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+      <AnimatePresence>
+        {isModalOpen && (
+          <div className="fixed inset-0 bg-background/80 backdrop-blur-md flex items-center justify-center z-50 p-4">
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="bg-card rounded-[2.5rem] w-full max-w-md shadow-2xl border border-border overflow-hidden"
+            >
+              <div className="p-8 border-b border-border bg-muted/30">
+                <h3 className="text-2xl font-black tracking-tight">
+                  {editingInvoice ? 'Editar Cobrança' : 'Nova Cobrança'}
+                </h3>
+                <p className="text-muted-foreground text-sm font-medium mt-1">
+                  {editingInvoice ? 'Atualize os dados da fatura.' : 'Crie uma nova fatura para um cliente.'}
+                </p>
               </div>
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-slate-700">Descrição</label>
-                <input 
-                  type="text" 
-                  required
-                  className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                  placeholder="Ex: Mensalidade Março"
-                  value={newInvoice.description}
-                  onChange={(e) => setNewInvoice({ ...newInvoice, description: e.target.value })}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-sm font-medium text-slate-700">Valor (R$)</label>
+              <form onSubmit={handleSubmitInvoice} className="p-8 space-y-6">
+                <div className="space-y-2">
+                  <label className="text-xs font-black uppercase tracking-widest text-muted-foreground">Cliente</label>
+                  <select 
+                    required
+                    className="w-full px-5 py-3 bg-background border border-border rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all appearance-none"
+                    value={newInvoice.customer_id}
+                    onChange={(e) => setNewInvoice({ ...newInvoice, customer_id: e.target.value })}
+                  >
+                    <option value="">Selecione um cliente</option>
+                    {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-black uppercase tracking-widest text-muted-foreground">Descrição</label>
                   <input 
                     type="text" 
                     required
-                    className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                    placeholder="0,00"
-                    value={newInvoice.amount}
-                    onChange={(e) => setNewInvoice({ ...newInvoice, amount: e.target.value })}
+                    className="w-full px-5 py-3 bg-background border border-border rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                    placeholder="Ex: Mensalidade Março"
+                    value={newInvoice.description}
+                    onChange={(e) => setNewInvoice({ ...newInvoice, description: e.target.value })}
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-sm font-medium text-slate-700">Vencimento</label>
-                  <input 
-                    type="date" 
-                    required
-                    className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                    value={newInvoice.due_date}
-                    onChange={(e) => setNewInvoice({ ...newInvoice, due_date: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              {hasScheduledSupport && (
-                <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-500 uppercase">Hora do Envio</label>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <label className="text-xs font-black uppercase tracking-widest text-muted-foreground">Valor (R$)</label>
                     <input 
-                      type="time" 
+                      type="text" 
                       required
-                      className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                      value={newInvoice.scheduled_time}
-                      onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_time: e.target.value })}
+                      className="w-full px-5 py-3 bg-background border border-border rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                      placeholder="0,00"
+                      value={newInvoice.amount}
+                      onChange={(e) => setNewInvoice({ ...newInvoice, amount: e.target.value })}
                     />
                   </div>
-                  {hasRemindersSupport ? (
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-500 uppercase">Lembretes Ativos</label>
-                      <div className="bg-white border border-slate-200 rounded-xl p-2 max-h-[120px] overflow-y-auto space-y-1">
-                        {availableTemplates.map(t => (
-                          <label key={t.key} className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 p-1 rounded transition-all">
-                            <input 
-                              type="checkbox"
-                              className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
-                              checked={newInvoice.reminders_enabled?.includes(t.key)}
-                              onChange={(e) => {
-                                const enabled = newInvoice.reminders_enabled || [];
-                                if (e.target.checked) {
-                                  setNewInvoice({ ...newInvoice, reminders_enabled: [...enabled, t.key] });
-                                } else {
-                                  setNewInvoice({ ...newInvoice, reminders_enabled: enabled.filter(k => k !== t.key) });
-                                }
-                              }}
-                            />
-                            <span className="text-[10px] font-medium text-slate-600 truncate">{getTemplateTitle(t.key)}</span>
-                          </label>
-                        ))}
-                        {availableTemplates.length === 0 && (
-                          <p className="text-[10px] text-slate-400 italic p-1">Nenhum template</p>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-500 uppercase">Mensagem (Template)</label>
-                      <select 
-                        required
-                        className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                        value={newInvoice.scheduled_template_key}
-                        onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_template_key: e.target.value })}
-                      >
-                        {availableTemplates.map(t => (
-                          <option key={t.key} value={t.key}>
-                            {getTemplateTitle(t.key)}
-                          </option>
-                        ))}
-                        {availableTemplates.length === 0 && (
-                          <option value="before_due">Lembrete de Vencimento</option>
-                        )}
-                      </select>
-                    </div>
-                  )}
+                  <div className="space-y-2">
+                    <label className="text-xs font-black uppercase tracking-widest text-muted-foreground">Vencimento</label>
+                    <input 
+                      type="date" 
+                      required
+                      className="w-full px-5 py-3 bg-background border border-border rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                      value={newInvoice.due_date}
+                      onChange={(e) => setNewInvoice({ ...newInvoice, due_date: e.target.value })}
+                    />
+                  </div>
                 </div>
-              )}
-              <div className="flex items-center gap-3 pt-4">
-                <button 
-                  type="button"
-                  onClick={() => {
-                    setIsModalOpen(false);
-                    setEditingInvoice(null);
-                    setNewInvoice({ 
-                      customer_id: '', 
-                      description: '', 
-                      amount: '', 
-                      due_date: '',
-                      scheduled_time: '09:00',
-                      scheduled_template_key: 'before_due',
-                      reminders_enabled: ['before_due', 'due_today', 'after_due']
-                    });
-                  }}
-                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all"
-                >
-                  Cancelar
-                </button>
-                <button 
-                  type="submit"
-                  className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200"
-                >
-                  {editingInvoice ? 'Salvar Alterações' : 'Criar Cobrança'}
-                </button>
-              </div>
-            </form>
-          </motion.div>
-        </div>
-      )}
+
+                {hasScheduledSupport && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-muted/30 p-6 rounded-2xl border border-border">
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Hora do Envio</label>
+                      <input 
+                        type="time" 
+                        required
+                        className="w-full px-4 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                        value={newInvoice.scheduled_time}
+                        onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_time: e.target.value })}
+                      />
+                    </div>
+                    {hasRemindersSupport ? (
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Lembretes Ativos</label>
+                        <div className="bg-background border border-border rounded-xl p-2 max-h-[120px] overflow-y-auto space-y-1">
+                          {availableTemplates.map(t => (
+                            <label key={t.key} className="flex items-center gap-2 cursor-pointer hover:bg-muted p-1 rounded transition-all">
+                              <input 
+                                type="checkbox"
+                                className="w-4 h-4 text-primary rounded border-border focus:ring-primary"
+                                checked={newInvoice.reminders_enabled?.includes(t.key)}
+                                onChange={(e) => {
+                                  const enabled = newInvoice.reminders_enabled || [];
+                                  if (e.target.checked) {
+                                    setNewInvoice({ ...newInvoice, reminders_enabled: [...enabled, t.key] });
+                                  } else {
+                                    setNewInvoice({ ...newInvoice, reminders_enabled: enabled.filter(k => k !== t.key) });
+                                  }
+                                }}
+                              />
+                              <span className="text-[10px] font-bold text-muted-foreground truncate">{getTemplateTitle(t.key)}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Mensagem (Template)</label>
+                        <select 
+                          required
+                          className="w-full px-4 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                          value={newInvoice.scheduled_template_key}
+                          onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_template_key: e.target.value })}
+                        >
+                          {availableTemplates.map(t => (
+                            <option key={t.key} value={t.key}>
+                              {getTemplateTitle(t.key)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="flex items-center gap-4 pt-4">
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      setIsModalOpen(false);
+                      setEditingInvoice(null);
+                      setNewInvoice({ 
+                        customer_id: '', 
+                        description: '', 
+                        amount: '', 
+                        due_date: '',
+                        scheduled_time: '09:00',
+                        scheduled_template_key: 'before_due',
+                        reminders_enabled: ['before_due', 'due_today', 'after_due']
+                      });
+                    }}
+                    className="flex-1 px-6 py-3 bg-muted text-muted-foreground rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-muted/80 transition-all"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    type="submit"
+                    className="flex-1 px-6 py-3 bg-primary text-primary-foreground rounded-2xl text-xs font-black uppercase tracking-widest hover:opacity-90 transition-all shadow-lg shadow-primary/20"
+                  >
+                    {editingInvoice ? 'Salvar' : 'Criar'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Popup Confirmação de Pagamento */}
       <AnimatePresence>

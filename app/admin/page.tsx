@@ -11,7 +11,9 @@ import {
   TrendingUp,
   ArrowUpRight,
   MessageSquare,
-  AlertCircle
+  AlertCircle,
+  LayoutDashboard,
+  Zap
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -83,18 +85,18 @@ export default function Dashboard() {
     { name: 'Total Recebido', value: stats.totalAmount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), icon: TrendingUp, color: 'text-indigo-600', bg: 'bg-indigo-50' },
   ];
 
-  if (loading) return <div className="flex items-center justify-center h-full">Carregando...</div>;
+  if (loading) return <div className="flex items-center justify-center h-full text-muted-foreground animate-pulse font-bold uppercase tracking-widest text-xs">Carregando Sistema...</div>;
 
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center h-full space-y-4">
-        <div className="bg-rose-50 text-rose-600 p-4 rounded-2xl border border-rose-100 flex items-center gap-3">
+        <div className="bg-destructive/10 text-destructive p-6 rounded-2xl border border-destructive/20 flex items-center gap-3">
           <AlertCircle size={24} />
-          <p className="font-medium">{error}</p>
+          <p className="font-bold">{error}</p>
         </div>
         <button 
           onClick={() => window.location.reload()}
-          className="text-indigo-600 font-bold hover:underline"
+          className="text-primary font-black uppercase tracking-widest text-xs hover:underline"
         >
           Tentar novamente
         </button>
@@ -103,80 +105,159 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold text-slate-800">Dashboard</h2>
-        <p className="text-slate-500 text-sm">Visão geral do seu sistema de cobranças.</p>
+    <div className="space-y-10">
+      <div className="relative">
+        <div className="absolute -left-10 -top-10 w-40 h-40 bg-primary/10 blur-[100px] rounded-full"></div>
+        <h2 className="text-3xl font-black tracking-tight flex items-center gap-3">
+          <LayoutDashboard className="text-primary" size={32} />
+          Dashboard
+        </h2>
+        <p className="text-muted-foreground text-sm font-medium mt-1">Visão analítica e tecnológica do seu ecossistema de cobranças.</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         {cards.map((card, idx) => (
           <motion.div
             key={card.name}
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: idx * 0.1 }}
-            className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: idx * 0.1, duration: 0.5 }}
+            whileHover={{ y: -5, transition: { duration: 0.2 } }}
+            className="group relative bg-card backdrop-blur-xl p-8 rounded-[2rem] border border-border shadow-2xl overflow-hidden"
           >
-            <div className="flex items-center justify-between mb-4">
-              <div className={`${card.bg} ${card.color} p-3 rounded-xl`}>
-                <card.icon size={24} />
+            <div className="absolute inset-0 bg-gradient-to-br from-foreground/[0.02] to-transparent pointer-events-none"></div>
+            <div className="flex items-center justify-between mb-6">
+              <div className={`p-4 rounded-2xl bg-primary/10 text-primary border border-primary/20 group-hover:scale-110 transition-transform duration-500`}>
+                <card.icon size={28} strokeWidth={2.5} />
               </div>
-              <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full flex items-center gap-1">
-                <ArrowUpRight size={12} />
-                Ativo
-              </span>
+              <div className="flex flex-col items-end">
+                <span className="text-[10px] font-black text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-lg flex items-center gap-1 uppercase tracking-widest">
+                  <ArrowUpRight size={10} strokeWidth={3} />
+                  Live
+                </span>
+              </div>
             </div>
-            <h3 className="text-slate-500 text-sm font-medium">{card.name}</h3>
-            <p className="text-2xl font-bold text-slate-800 mt-1">{card.value}</p>
+            <h3 className="text-muted-foreground text-xs font-black uppercase tracking-[0.2em]">{card.name}</h3>
+            <p className="text-3xl font-black mt-2 tracking-tighter tabular-nums">{card.value}</p>
+            
+            <div className="mt-4 h-1 w-full bg-muted rounded-full overflow-hidden">
+              <motion.div 
+                initial={{ width: 0 }}
+                animate={{ width: '70%' }}
+                transition={{ delay: 0.5 + idx * 0.1, duration: 1 }}
+                className="h-full bg-gradient-to-r from-primary to-purple-600"
+              />
+            </div>
           </motion.div>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-          <h3 className="text-lg font-bold text-slate-800 mb-6">Mensagens Recentes</h3>
-          <div className="space-y-6">
-            {recentActivity.length > 0 ? recentActivity.map((log) => (
-              <div key={log.id} className="flex items-center gap-4">
-                <div className={`w-10 h-10 rounded-full flex items-center justify-center ${log.status === 'SENT' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`}>
-                  <MessageSquare size={20} />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
+        <motion.div 
+          initial={{ opacity: 0, x: -20 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ delay: 0.4 }}
+          className="bg-card backdrop-blur-xl p-6 md:p-10 rounded-[2.5rem] border border-border shadow-2xl relative overflow-hidden group"
+        >
+          <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
+            <MessageSquare size={120} strokeWidth={1} />
+          </div>
+          <div className="flex items-center justify-between mb-10">
+            <h3 className="text-xl font-black flex items-center gap-3 tracking-tight">
+              <div className="w-2 h-2 bg-primary rounded-full animate-pulse"></div>
+              Atividade de Rede
+            </h3>
+            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Últimas 5 Transmissões</span>
+          </div>
+          <div className="space-y-8">
+            {recentActivity.length > 0 ? recentActivity.map((log, idx) => (
+              <motion.div 
+                key={log.id} 
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.5 + idx * 0.1 }}
+                className="flex items-center gap-6 group/item"
+              >
+                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border transition-all duration-300 ${
+                  log.status === 'SENT' 
+                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 group-hover/item:bg-emerald-500 group-hover/item:text-primary-foreground' 
+                    : 'bg-destructive/10 text-destructive border-destructive/20 group-hover/item:bg-destructive group-hover/item:text-primary-foreground'
+                }`}>
+                  <Zap size={20} fill="currentColor" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-800 truncate">{log.customers?.name}</p>
-                  <p className="text-xs text-slate-500 truncate">{log.kind} • {log.status}</p>
+                  <div className="flex items-center justify-between mb-1">
+                    <p className="text-sm font-bold truncate group-hover/item:text-primary transition-colors">{log.customers?.name}</p>
+                    <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+                      {new Date(log.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-black text-primary uppercase tracking-widest bg-primary/5 px-2 py-0.5 rounded border border-primary/10">{log.kind}</span>
+                    <span className={`text-[10px] font-black uppercase tracking-widest ${log.status === 'SENT' ? 'text-emerald-500' : 'text-destructive'}`}>{log.status}</span>
+                  </div>
                 </div>
-                <span className="text-xs text-slate-400 whitespace-nowrap">
-                  {new Date(log.created_at).toLocaleDateString()}
-                </span>
-              </div>
+              </motion.div>
             )) : (
-              <p className="text-sm text-slate-500 text-center py-4">Nenhuma atividade recente.</p>
+              <div className="flex flex-col items-center justify-center py-10 text-muted-foreground">
+                <AlertCircle size={40} strokeWidth={1} className="mb-4 opacity-20" />
+                <p className="text-sm font-medium italic">Nenhum sinal detectado.</p>
+              </div>
             )}
           </div>
-        </div>
+        </motion.div>
 
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-          <h3 className="text-lg font-bold text-slate-800 mb-6">Próximos Vencimentos</h3>
-          <div className="space-y-6">
-            {upcomingDue.length > 0 ? upcomingDue.map((invoice) => (
-              <div key={invoice.id} className="flex items-center gap-4">
-                <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center text-amber-600">
-                  <Clock size={20} />
+        <motion.div 
+          initial={{ opacity: 0, x: 20 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ delay: 0.4 }}
+          className="bg-card backdrop-blur-xl p-6 md:p-10 rounded-[2.5rem] border border-border shadow-2xl relative overflow-hidden group"
+        >
+          <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
+            <Clock size={120} strokeWidth={1} />
+          </div>
+          <div className="flex items-center justify-between mb-10">
+            <h3 className="text-xl font-black flex items-center gap-3 tracking-tight">
+              <div className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></div>
+              Fila de Processamento
+            </h3>
+            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Vencimentos Próximos</span>
+          </div>
+          <div className="space-y-8">
+            {upcomingDue.length > 0 ? upcomingDue.map((invoice, idx) => (
+              <motion.div 
+                key={invoice.id} 
+                initial={{ opacity: 0, x: 10 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.5 + idx * 0.1 }}
+                className="flex items-center gap-6 group/item"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center group-hover/item:bg-amber-500 group-hover/item:text-primary-foreground transition-all duration-300">
+                  <Clock size={20} strokeWidth={2.5} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-800 truncate">{invoice.customers?.name}</p>
-                  <p className="text-xs text-slate-500 truncate">{invoice.description} • {Number(invoice.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+                  <div className="flex items-center justify-between mb-1">
+                    <p className="text-sm font-bold truncate group-hover/item:text-primary transition-colors">{invoice.customers?.name}</p>
+                    <span className="text-sm font-black tabular-nums">
+                      {Number(invoice.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest truncate max-w-[150px]">{invoice.description}</p>
+                    <span className="text-[10px] font-black text-amber-500 uppercase tracking-widest bg-amber-500/5 px-2 py-0.5 rounded border border-amber-500/10">
+                      Vence {new Date(invoice.due_date + 'T12:00:00Z').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}
+                    </span>
+                  </div>
                 </div>
-                <span className="text-xs font-medium text-amber-600 whitespace-nowrap">
-                  {new Date(invoice.due_date + 'T12:00:00Z').toLocaleDateString()}
-                </span>
-              </div>
+              </motion.div>
             )) : (
-              <p className="text-sm text-slate-500 text-center py-4">Nenhum vencimento próximo.</p>
+              <div className="flex flex-col items-center justify-center py-10 text-muted-foreground">
+                <AlertCircle size={40} strokeWidth={1} className="mb-4 opacity-20" />
+                <p className="text-sm font-medium italic">Nenhum vencimento próximo.</p>
+              </div>
             )}
           </div>
-        </div>
+        </motion.div>
       </div>
     </div>
   );

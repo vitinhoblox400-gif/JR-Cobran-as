@@ -38,14 +38,21 @@ export async function GET() {
     const accountId = account.id;
     const API_URL = process.env.EVOLUTION_API_URL;
     const API_KEY = process.env.EVOLUTION_API_KEY;
-    const baseUrl = normalizeUrl(API_URL);
-    const headers = {
+    let baseUrl = normalizeUrl(API_URL);
+    
+    const headers: any = {
       apikey: API_KEY,
+      'X-Api-Key': API_KEY,
       'Content-Type': 'application/json',
     };
 
+    // Add Authorization header as some versions/proxies prefer it
+    if (API_KEY) {
+      headers['Authorization'] = `Bearer ${API_KEY}`;
+    }
+
     // Get or create instance name
-    const instanceName = await getWhatsAppInstance(supabase, accountId);
+    const instanceName = await getWhatsAppInstance(supabase, accountId) || 'whatsapp';
 
     if (!baseUrl || !instanceName || !API_KEY) {
       return NextResponse.json({ 
@@ -59,28 +66,46 @@ export async function GET() {
       
       // 1. Fetch all instances to see if any is already connected
       let allInstances: any[] = [];
-      try {
-        const fetchRes = await axios.get(`${baseUrl}/instance/fetchInstances`, { 
-          headers, 
-          timeout: 15000,
-          validateStatus: () => true // Don't throw on 4xx/5xx for this check
-        });
-        
-        if (fetchRes.status >= 400) {
-          console.warn(`[WhatsApp Status] Evolution API returned ${fetchRes.status} for fetchInstances`);
+      let detectedBaseUrl = baseUrl;
+
+      const tryFetch = async (url: string) => {
+        try {
+          const res = await axios.get(`${url}/instance/fetchInstances`, { 
+            headers, 
+            timeout: 7000,
+            validateStatus: () => true 
+          });
+          return res;
+        } catch (e) {
+          return null;
         }
-        
+      };
+
+      let fetchRes = await tryFetch(baseUrl);
+      
+      // Version detection: try /v2 if the base URL doesn't work
+      if (!fetchRes && !baseUrl.endsWith('/v2')) {
+        console.log('[WhatsApp Status] Base URL failed, trying with /v2...');
+        const v2Url = `${baseUrl}/v2`;
+        const v2Res = await tryFetch(v2Url);
+        if (v2Res && v2Res.status < 400) {
+          fetchRes = v2Res;
+          detectedBaseUrl = v2Url;
+          console.log('[WhatsApp Status] Detected Evolution API v2 at:', v2Url);
+        }
+      }
+
+      if (fetchRes && fetchRes.status < 400) {
         allInstances = Array.isArray(fetchRes.data) ? fetchRes.data : (fetchRes.data?.instances || []);
-      } catch (fetchErr: any) {
-        console.error('[WhatsApp Status] Error fetching instances list:', fetchErr.message);
-        // If we can't fetch instances, we might still want to try fetching the specific instance status
-        // but for now we'll continue with an empty list
+      } else {
+        console.warn(`[WhatsApp Status] Could not fetch instances list from server. Status: ${fetchRes?.status}`);
       }
 
       // 2. Look for an 'open' instance first
-      const connectedInstance = allInstances.find((i: any) => 
-        (i.status === 'open' || i.connectionStatus === 'open' || i.state === 'open' || i.instance?.state === 'open')
-      );
+      const connectedInstance = allInstances.find((i: any) => {
+        const state = i.status || i.connectionStatus || i.state || i.instance?.state || i.instance?.status;
+        return state === 'open';
+      });
 
       if (connectedInstance) {
         const foundName = connectedInstance.instanceName || connectedInstance.name;
@@ -101,36 +126,61 @@ export async function GET() {
         });
       }
 
-      // 3. If no connected instance, look for 'whatsapp' specifically
-      const whatsappInstance = allInstances.find((i: any) => 
-        (i.instanceName || i.name) === 'whatsapp'
-      );
+      // 3. If no connected instance, look for the specific instance name
+      const findInstance = (instances: any[], name: string) => {
+        // Try exact match first
+        let found = instances.find((i: any) => {
+          const iName = i.instanceName || i.name || i.instance?.instanceName || i.instance?.name;
+          return iName === name;
+        });
+        
+        // Try case-insensitive match if not found
+        if (!found) {
+          found = instances.find((i: any) => {
+            const iName = (i.instanceName || i.name || i.instance?.instanceName || i.instance?.name || '').toLowerCase();
+            return iName === name.toLowerCase();
+          });
+        }
 
-      if (whatsappInstance) {
-        const state = whatsappInstance.status || whatsappInstance.connectionStatus || whatsappInstance.instance?.state || 'close';
-        console.log(`[WhatsApp Status] Found 'whatsapp' instance in state: ${state}`);
+        // Fallback: if there's only one instance and it's not open, use it
+        if (!found && instances.length === 1) {
+          found = instances[0];
+          console.log(`[WhatsApp Status] Only one instance found, using it: ${found.instanceName || found.name}`);
+        }
+
+        return found;
+      };
+
+      const targetInstance = findInstance(allInstances, instanceName);
+      
+      // Use the actual name from the server if found
+      const actualInstanceName = targetInstance ? (targetInstance.instanceName || targetInstance.name || targetInstance.instance?.instanceName || targetInstance.instance?.name || instanceName) : instanceName;
+
+      if (targetInstance) {
+        const state = targetInstance.status || targetInstance.connectionStatus || targetInstance.state || targetInstance.instance?.state || 'close';
+        console.log(`[WhatsApp Status] Found '${actualInstanceName}' instance in state: ${state}`);
         
         const isConnected = state === 'open';
         
         // Update database status
         await supabase.from('whatsapp_instances').upsert({
           account_id: accountId,
-          instance_name: 'whatsapp',
+          instance_name: actualInstanceName,
           status: isConnected ? 'connected' : 'disconnected',
           updated_at: new Date().toISOString(),
         }, { onConflict: 'account_id' });
 
         return NextResponse.json({ 
           status: isConnected ? 'connected' : 'disconnected',
-          instanceName: 'whatsapp',
+          instanceName: actualInstanceName,
           state: state
         });
       }
 
-      // 4. If nothing found, return disconnected (will trigger creation with name 'whatsapp' in connect route)
+      // 4. If nothing found, return disconnected (will trigger creation with correct name in connect route)
       return NextResponse.json({ 
         status: 'disconnected',
-        instanceName: 'whatsapp',
+        instanceName: instanceName,
         state: 'not_found'
       });
     } catch (error: any) {

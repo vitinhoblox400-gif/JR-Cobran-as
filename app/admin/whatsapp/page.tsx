@@ -327,34 +327,44 @@ export default function WhatsAppPage() {
   const isConnected = status === 'connected';
 
   return (
-    <div className="space-y-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-800">Conexão WhatsApp</h2>
-          <p className="text-slate-500 text-sm">Conecte seu WhatsApp para enviar mensagens automáticas.</p>
+    <div className="space-y-10">
+      <div className="relative">
+        <div className="absolute -left-10 -top-10 w-40 h-40 bg-primary/10 blur-[100px] rounded-full"></div>
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-3xl font-black tracking-tight flex items-center gap-3">
+              <Smartphone className="text-primary" size={32} />
+              Conexão WhatsApp
+            </h2>
+            <p className="text-muted-foreground text-sm font-medium mt-1">Sincronize seu dispositivo para automação de mensagens.</p>
+          </div>
+          <button 
+            onClick={() => fetchStatus()}
+            disabled={loading}
+            className="p-3 bg-muted text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-2xl transition-all disabled:opacity-50 border border-border"
+          >
+            <RefreshCw size={20} className={loading ? 'animate-spin' : ''} />
+          </button>
         </div>
-        <button 
-          onClick={() => fetchStatus()}
-          disabled={loading}
-          className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all disabled:opacity-50"
-        >
-          <RefreshCw size={20} className={loading ? 'animate-spin' : ''} />
-        </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+        <div className="lg:col-span-2 space-y-8">
           {/* Status Card */}
-          <div className="bg-white p-8 rounded-2xl border border-slate-100 shadow-sm space-y-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-4">
-                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${isConnected ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>
-                  <Smartphone size={24} />
+          <div className="bg-card p-6 sm:p-10 rounded-[2.5rem] border border-border shadow-2xl space-y-8 relative overflow-hidden group">
+            <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
+              <Zap size={120} strokeWidth={1} />
+            </div>
+            
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative z-10">
+              <div className="flex items-center gap-6">
+                <div className={`w-16 h-16 rounded-3xl flex items-center justify-center border transition-all duration-500 ${isConnected ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 'bg-muted text-muted-foreground border-border'}`}>
+                  <Smartphone size={32} strokeWidth={2.5} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-800">Status da Instância</h3>
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm text-slate-500">Instância: </p>
+                  <h3 className="font-bold text-foreground text-xl">Status da Instância</h3>
+                  <div className="flex items-center gap-2 mt-1">
+                    <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest">Identificador: </p>
                     {isEditingInstance ? (
                       <div className="flex flex-col gap-2 w-full max-w-xs">
                         <div className="flex items-center gap-2">
@@ -363,129 +373,102 @@ export default function WhatsAppPage() {
                             value={newInstanceName}
                             onChange={(e) => setNewInstanceName(e.target.value)}
                             placeholder="Nome da instância"
-                            className="flex-1 text-xs font-mono font-bold text-indigo-600 border border-indigo-200 rounded px-2 py-1 focus:outline-none bg-white"
+                            className="flex-1 text-xs font-mono font-bold text-primary border border-border rounded-xl px-3 py-1.5 focus:outline-none bg-background focus:border-primary/50"
                           />
-                          <button onClick={handleUpdateInstanceName} className="text-[10px] bg-emerald-600 text-white px-2 py-1 rounded font-bold hover:bg-emerald-700">Salvar</button>
-                          <button onClick={() => setIsEditingInstance(false)} className="text-[10px] text-slate-400 font-bold hover:underline">X</button>
+                          <button onClick={handleUpdateInstanceName} className="text-[10px] bg-primary text-primary-foreground px-3 py-1.5 rounded-xl font-black uppercase tracking-widest hover:opacity-90 transition-colors">Salvar</button>
+                          <button onClick={() => setIsEditingInstance(false)} className="text-[10px] text-muted-foreground font-black hover:text-foreground transition-colors uppercase tracking-widest">X</button>
                         </div>
                         
                         <div className="mt-1">
                           <button 
                             onClick={fetchAvailableInstances}
-                            className="text-[10px] text-indigo-600 hover:underline flex items-center gap-1"
+                            className="text-[10px] text-primary hover:text-primary/80 flex items-center gap-2 font-black uppercase tracking-widest"
                           >
-                            {isLoadingInstances ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />}
+                            {isLoadingInstances ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
                             Listar instâncias no servidor
                           </button>
-                          
-                          {availableInstances.length > 0 && (
-                            <div className="mt-2 border border-slate-100 rounded bg-slate-50 max-h-32 overflow-y-auto">
-                              {availableInstances.map((inst: any) => (
-                                <button
-                                  key={inst.instanceName || inst.name}
-                                  onClick={() => {
-                                    setNewInstanceName(inst.instanceName || inst.name);
-                                  }}
-                                  className="w-full text-left px-2 py-1 text-[10px] hover:bg-indigo-50 border-b border-slate-100 last:border-0 flex justify-between items-center"
-                                >
-                                  <span>{inst.instanceName || inst.name}</span>
-                                  <span className={`text-[8px] px-1 rounded ${inst.status === 'open' || inst.connectionStatus === 'open' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
-                                    {inst.status || inst.connectionStatus || 'unknown'}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-indigo-600">
-                          {instanceName || (loading ? 'Carregando...' : 'Não definida')}
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono font-black text-primary bg-primary/5 px-2 py-0.5 rounded border border-primary/10 text-sm">
+                          {instanceName || (loading ? 'Detectando...' : 'Não definida')}
                         </span>
                         <button 
                           onClick={() => {
                             setNewInstanceName(instanceName);
                             setIsEditingInstance(true);
                           }}
-                          className="text-[10px] text-slate-400 hover:text-indigo-600 font-bold"
+                          className="text-[10px] text-muted-foreground hover:text-primary font-black uppercase tracking-widest transition-colors"
                         >
                           Alterar
                         </button>
                       </div>
                     )}
                   </div>
-                  {process.env.NEXT_PUBLIC_EVOLUTION_API_URL?.includes('localhost') && (
-                    <p className="text-[10px] text-amber-600 font-bold mt-1 flex items-center gap-1">
-                      <AlertCircle size={10} />
-                      Atenção: API em localhost pode não ser acessível pelo servidor.
-                    </p>
-                  )}
                 </div>
               </div>
-              <div className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold ${isConnected ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
-                {isConnected ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+              <div className={`flex items-center gap-3 px-6 py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-widest border transition-all duration-500 ${isConnected ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 'bg-destructive/10 text-destructive border-destructive/20'}`}>
+                <div className={`w-2 h-2 rounded-full animate-pulse ${isConnected ? 'bg-emerald-500' : 'bg-destructive'}`}></div>
                 {isConnected ? 'Conectado' : 'Desconectado'}
               </div>
             </div>
 
             {error && (
-              <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl flex flex-col gap-2 text-rose-600 text-sm font-medium">
-                <div className="flex items-center gap-3">
-                  <AlertCircle size={18} />
+              <motion.div 
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-destructive/5 border border-destructive/20 p-6 rounded-[2rem] flex flex-col gap-4 text-destructive text-sm font-medium"
+              >
+                <div className="flex items-center gap-4">
+                  <AlertCircle size={24} />
                   <div className="flex flex-col gap-1">
-                    <p>{error}</p>
-                    <p className="text-[10px] opacity-70">
-                      Verifique se as variáveis de ambiente do Supabase e Evolution API estão configuradas corretamente.
+                    <p className="font-bold">{error}</p>
+                    <p className="text-[10px] opacity-60 uppercase font-black tracking-widest">
+                      Verifique as variáveis de ambiente e a disponibilidade da Evolution API.
                     </p>
                   </div>
                 </div>
-                <div className="flex gap-3 mt-1">
+                <div className="flex gap-4 mt-2">
                   <button 
                     onClick={() => window.location.reload()}
-                    className="text-xs text-indigo-600 hover:underline flex items-center gap-1"
+                    className="text-[10px] font-black uppercase tracking-widest bg-muted px-4 py-2 rounded-xl hover:bg-muted/80 transition-colors flex items-center gap-2"
                   >
                     <RefreshCw size={12} />
-                    Recarregar página
+                    Recarregar
                   </button>
                   <button 
                     onClick={handleTestConnection}
                     disabled={isTestingConnection}
-                    className="text-xs text-indigo-600 hover:underline flex items-center gap-1"
+                    className="text-[10px] font-black uppercase tracking-widest bg-primary/10 text-primary border border-primary/20 px-4 py-2 rounded-xl hover:bg-primary/20 transition-colors flex items-center gap-2"
                   >
-                    {isTestingConnection ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
-                    Testar conexão com o servidor da API
+                    {isTestingConnection ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}
+                    Testar API
                   </button>
                 </div>
-              </div>
+              </motion.div>
             )}
 
-            {testResult && (
-              <div className={`p-4 rounded-xl text-sm font-medium border ${testResult.success ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-rose-50 border-rose-100 text-rose-600'}`}>
-                {testResult.message}
-              </div>
-            )}
-
-            <div className="pt-4 border-t border-slate-50 flex items-center justify-between">
+            <div className="pt-8 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative z-10">
               <div className="space-y-1">
-                <p className="text-xs text-slate-400 uppercase font-bold tracking-wider">Última Verificação</p>
-                <p className="text-sm text-slate-600 font-medium">{new Date().toLocaleTimeString('pt-BR')}</p>
+                <p className="text-[9px] text-muted-foreground uppercase font-black tracking-widest">Sincronização</p>
+                <p className="text-sm text-foreground font-black tabular-nums">{new Date().toLocaleTimeString('pt-BR')}</p>
               </div>
               {isConnected && (
                 <button 
                   disabled={isResetting}
                   onClick={handleResetInstance}
-                  className="flex items-center gap-2 px-4 py-2 text-rose-600 hover:bg-rose-50 rounded-xl text-sm font-bold transition-all disabled:opacity-50"
+                  className="flex items-center justify-center gap-3 px-6 py-3 bg-destructive/10 text-destructive border border-destructive/20 hover:bg-destructive hover:text-destructive-foreground rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all duration-300 disabled:opacity-50"
                 >
                   {isResetting ? <Loader2 size={18} className="animate-spin" /> : <LogOut size={18} />}
-                  Desconectar WhatsApp
+                  Desconectar Dispositivo
                 </button>
               )}
               {!isConnected && (
                 <button 
                   disabled={isResetting}
                   onClick={handleResetInstance}
-                  className="flex items-center gap-2 px-4 py-2 text-indigo-600 hover:bg-indigo-50 rounded-xl text-sm font-bold transition-all disabled:opacity-50"
+                  className="flex items-center justify-center gap-3 px-6 py-3 bg-primary/10 text-primary border border-primary/20 hover:bg-primary hover:text-primary-foreground rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all duration-300 disabled:opacity-50"
                 >
                   {isResetting ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
                   Resetar Instância
@@ -495,20 +478,21 @@ export default function WhatsAppPage() {
           </div>
 
           {/* Instructions Card */}
-          <div className="bg-indigo-600 text-white p-8 rounded-2xl shadow-xl shadow-indigo-100 space-y-6">
-            <div className="flex items-center gap-3">
-              <Zap size={24} className="text-indigo-200" />
-              <h3 className="text-xl font-bold">Como conectar?</h3>
+          <div className="bg-primary text-primary-foreground p-6 sm:p-10 rounded-[2.5rem] shadow-2xl shadow-primary/10 space-y-8 relative overflow-hidden group">
+            <div className="absolute -right-20 -bottom-20 w-80 h-80 bg-white/10 blur-[100px] rounded-full group-hover:scale-110 transition-transform duration-700"></div>
+            <div className="flex items-center gap-4 relative z-10">
+              <Zap size={28} className="text-primary-foreground/80 animate-pulse" fill="currentColor" />
+              <h3 className="text-2xl font-black tracking-tight">Protocolo de Conexão</h3>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 relative z-10">
               {[
                 { step: '01', text: 'Abra o WhatsApp no seu celular' },
                 { step: '02', text: 'Vá em Configurações > Aparelhos Conectados' },
                 { step: '03', text: 'Escaneie o QR Code ao lado' },
               ].map((item) => (
-                <div key={item.step} className="space-y-2">
-                  <span className="text-3xl font-black text-indigo-400/50">{item.step}</span>
-                  <p className="text-sm font-medium leading-relaxed">{item.text}</p>
+                <div key={item.step} className="space-y-3 p-4 bg-white/5 rounded-2xl border border-white/10 backdrop-blur-sm">
+                  <span className="text-4xl font-black text-white/20 block">{item.step}</span>
+                  <p className="text-sm font-bold leading-relaxed text-primary-foreground/90">{item.text}</p>
                 </div>
               ))}
             </div>
@@ -516,42 +500,47 @@ export default function WhatsAppPage() {
         </div>
 
         {/* QR Code Card */}
-        <div className="bg-white p-8 rounded-2xl border border-slate-100 shadow-sm flex flex-col items-center justify-center text-center space-y-6 min-h-[400px]">
+        <div className="bg-card p-6 sm:p-10 rounded-[2.5rem] border border-border shadow-2xl flex flex-col items-center justify-center text-center space-y-8 min-h-[500px] relative overflow-hidden group">
+          <div className="absolute inset-0 bg-gradient-to-b from-primary/[0.02] to-transparent pointer-events-none"></div>
+          
           <AnimatePresence mode="wait">
             {isConnected ? (
               <motion.div 
                 key="connected"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="space-y-4"
+                initial={{ opacity: 0, scale: 0.9, rotate: -5 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                className="space-y-6 relative z-10"
               >
-                <div className="w-24 h-24 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                  <CheckCircle2 size={48} />
+                <div className="w-32 h-32 bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 rounded-[2.5rem] flex items-center justify-center mx-auto shadow-2xl shadow-emerald-500/10">
+                  <CheckCircle2 size={64} strokeWidth={1.5} />
                 </div>
-                <h3 className="text-xl font-bold text-slate-800">Tudo Pronto!</h3>
-                <p className="text-sm text-slate-500 max-w-[200px] mx-auto">Seu WhatsApp está conectado e pronto para enviar mensagens.</p>
+                <div className="space-y-2">
+                  <h3 className="text-2xl font-black text-foreground tracking-tight">Sistema Online</h3>
+                  <p className="text-sm text-muted-foreground max-w-[220px] mx-auto font-medium">Seu dispositivo está sincronizado e pronto para transmissões.</p>
+                </div>
               </motion.div>
             ) : qrCode ? (
               <motion.div 
                 key="qrcode"
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="space-y-6"
+                className="space-y-8 relative z-10"
               >
-                <div className="p-4 bg-white border-4 border-slate-100 rounded-3xl shadow-inner inline-block relative w-64 h-64">
+                <div className="p-6 bg-white rounded-[2.5rem] shadow-2xl inline-block relative w-64 h-64 sm:w-72 sm:h-72 group-hover:scale-105 transition-transform duration-500">
                   <Image 
                     src={qrCode} 
                     alt="WhatsApp QR Code" 
                     fill
-                    className="rounded-xl object-contain"
+                    className="rounded-2xl object-contain p-2"
                   />
+                  <div className="absolute inset-0 border-8 border-primary/10 rounded-[2.5rem] pointer-events-none"></div>
                 </div>
-                <div className="space-y-2">
-                  <h3 className="font-bold text-slate-800 flex items-center justify-center gap-2">
-                    <QrCode size={20} className="text-indigo-600" />
-                    Escaneie o QR Code
+                <div className="space-y-3">
+                  <h3 className="text-xl font-black text-foreground flex items-center justify-center gap-3 tracking-tight">
+                    <QrCode size={24} className="text-primary" />
+                    Escaneie o Código
                   </h3>
-                  <p className="text-xs text-slate-400 font-medium">O código atualiza automaticamente.</p>
+                  <p className="text-[10px] text-muted-foreground font-black uppercase tracking-[0.2em] animate-pulse">Atualização em tempo real</p>
                 </div>
               </motion.div>
             ) : (
@@ -559,12 +548,15 @@ export default function WhatsAppPage() {
                 key="loading"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="space-y-4"
+                className="space-y-6 relative z-10"
               >
-                <Loader2 size={48} className="animate-spin text-indigo-600 mx-auto" />
-                <div className="space-y-1">
-                  <p className="text-sm text-slate-500 font-medium">{loadingStep}</p>
-                  {status === 'pending' && <p className="text-[10px] text-slate-400">A Evolution API está processando sua requisição...</p>}
+                <div className="relative">
+                  <Loader2 size={64} className="animate-spin text-primary mx-auto" strokeWidth={1.5} />
+                  <div className="absolute inset-0 blur-2xl bg-primary/20 rounded-full"></div>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-sm text-foreground font-black uppercase tracking-widest">{loadingStep}</p>
+                  {status === 'pending' && <p className="text-[10px] text-muted-foreground font-bold">Evolution API processando sinal...</p>}
                 </div>
               </motion.div>
             )}
@@ -573,9 +565,10 @@ export default function WhatsAppPage() {
           {!isConnected && !qrCode && !loading && (
             <button 
               onClick={() => fetchQrCode()}
-              className="bg-indigo-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100"
+              className="relative z-10 bg-primary text-primary-foreground px-10 py-4 rounded-2xl font-black uppercase tracking-widest hover:opacity-90 transition-all shadow-2xl shadow-primary/20 group/btn overflow-hidden"
             >
-              Gerar QR Code
+              <span className="relative z-10">Gerar QR Code</span>
+              <div className="absolute inset-0 bg-gradient-to-r from-primary/80 to-primary opacity-0 group-hover/btn:opacity-100 transition-opacity"></div>
             </button>
           )}
         </div>
