@@ -48,7 +48,10 @@ export default function InvoicesPage() {
   // Payment confirmation fields
   const [paymentMethod, setPaymentMethod] = useState<'dinheiro' | 'pix'>('pix');
   const [paymentDetails, setPaymentDetails] = useState('');
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paymentDate, setPaymentDate] = useState(() => {
+    const now = new Date().toISOString();
+    return now.includes('T') ? now.split('T')[0] : now;
+  });
   const [paymentProof, setPaymentProof] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   
@@ -77,10 +80,28 @@ export default function InvoicesPage() {
     amount: '',
     due_date: '',
     scheduled_time: '09:00',
-    scheduled_template_key: 'before_due'
+    scheduled_template_key: 'before_due',
+    reminders_enabled: ['before_due', 'due_today', 'after_due'] as string[]
   });
   const [accountId, setAccountId] = useState<string | null>(null);
   const [availableTemplates, setAvailableTemplates] = useState<any[]>([]);
+  const [hasRemindersSupport, setHasRemindersSupport] = useState(false);
+  const [hasScheduledSupport, setHasScheduledSupport] = useState(false);
+
+  const getTemplateTitle = (key: string) => {
+    switch (key) {
+      case 'before_due': return 'Lembrete de Vencimento (Padrão)';
+      case 'after_due': return 'Aviso de Atraso (Padrão)';
+      case 'before_due_2d': return 'Lembrete: 2 dias antes';
+      case 'before_due_1d': return 'Lembrete: 1 dia antes';
+      case 'due_today': return 'Aviso: Vencimento Hoje';
+      case 'after_due_1d': return 'Aviso: 1 dia de atraso';
+      case 'after_due_3d': return 'Aviso: 3 dias de atraso';
+      case 'after_due_7d': return 'Aviso: 7 dias de atraso';
+      case 'paid_confirmation': return 'Confirmação de Pagamento';
+      default: return key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+    }
+  };
 
   const fetchData = React.useCallback(async () => {
     setLoading(true);
@@ -89,6 +110,14 @@ export default function InvoicesPage() {
       const { accountId: id, error: accError } = await getAccount(supabase);
       if (id) {
         setAccountId(id);
+        
+        // Check for column support
+        const { data: colCheck } = await supabase.from('invoices').select('scheduled_time, reminders_enabled').limit(1);
+        const { error: scheduledError } = await supabase.from('invoices').select('scheduled_time').limit(1);
+        const { error: remindersError } = await supabase.from('invoices').select('reminders_enabled').limit(1);
+        
+        setHasScheduledSupport(!scheduledError);
+        setHasRemindersSupport(!remindersError);
         
         const [
           { data: invData },
@@ -126,10 +155,6 @@ export default function InvoicesPage() {
       return;
     }
 
-    // Check if columns exist by trying to select them
-    const { error: checkError } = await supabase.from('invoices').select('scheduled_time').limit(1);
-    const hasScheduledFields = !checkError;
-    
     const invoiceData: any = {
       customer_id: newInvoice.customer_id,
       description: newInvoice.description,
@@ -138,9 +163,13 @@ export default function InvoicesPage() {
       account_id: accountId,
     };
 
-    if (hasScheduledFields) {
+    if (hasScheduledSupport) {
       invoiceData.scheduled_time = newInvoice.scheduled_time || '09:00';
       invoiceData.scheduled_template_key = newInvoice.scheduled_template_key || 'before_due';
+    }
+    
+    if (hasRemindersSupport) {
+      invoiceData.reminders_enabled = newInvoice.reminders_enabled;
     }
 
     if (editingInvoice) {
@@ -157,7 +186,8 @@ export default function InvoicesPage() {
           amount: '', 
           due_date: '',
           scheduled_time: '09:00',
-          scheduled_template_key: 'before_due'
+          scheduled_template_key: 'before_due',
+          reminders_enabled: ['before_due', 'due_today', 'after_due']
         });
         setIsModalOpen(false);
         fetchData();
@@ -176,7 +206,8 @@ export default function InvoicesPage() {
           amount: '', 
           due_date: '',
           scheduled_time: '09:00',
-          scheduled_template_key: 'before_due'
+          scheduled_template_key: 'before_due',
+          reminders_enabled: ['before_due', 'due_today', 'after_due']
         });
         setIsModalOpen(false);
         fetchData();
@@ -196,7 +227,9 @@ export default function InvoicesPage() {
       let proofUrl = null;
       if (paymentMethod === 'pix' && paymentProof) {
         setIsUploading(true);
-        const fileExt = paymentProof.name.split('.').pop();
+        const fileExt = (paymentProof.name && typeof paymentProof.name === 'string' && paymentProof.name.includes('.')) 
+          ? paymentProof.name.split('.').pop() || 'png' 
+          : 'png';
         const fileName = `${selectedInvoice.id}_${Date.now()}.${fileExt}`;
         const filePath = `proofs/${fileName}`;
         
@@ -358,11 +391,24 @@ export default function InvoicesPage() {
       async () => {
         setIsAutoProcessing(true);
         try {
-          const res = await fetch('/api/cron/run-messages?manual=true');
+          const { data: { session } } = await supabase.auth.getSession();
+          
+          const headers: Record<string, string> = {};
+          if (session?.access_token) {
+            headers['Authorization'] = `Bearer ${session.access_token}`;
+          }
+
+          const res = await fetch('/api/cron/run-messages?manual=true', {
+            headers
+          });
           const data = await res.json();
           
           if (res.ok) {
-            showAlert('Concluído', `Processamento concluído! ${data.messages_sent} mensagens enviadas.`, 'success');
+            console.log('[Cron Manual Run Results]:', data);
+            if (data.details && Array.isArray(data.details)) {
+              data.details.forEach((line: string) => console.log(line));
+            }
+            showAlert('Concluído', `Processamento concluído! ${data.sent} mensagens enviadas.`, 'success');
             fetchData();
           } else {
             showAlert('Erro', data.error || 'Erro ao processar cobranças.', 'error');
@@ -496,7 +542,7 @@ export default function InvoicesPage() {
                         {inv.scheduled_time?.substring(0, 5) || '09:00'}
                       </div>
                       <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
-                        {availableTemplates.find(t => t.key === inv.scheduled_template_key)?.name || inv.scheduled_template_key || 'Lembrete de Vencimento'}
+                        {getTemplateTitle(inv.scheduled_template_key || 'before_due')}
                       </span>
                     </div>
                   </td>
@@ -516,7 +562,8 @@ export default function InvoicesPage() {
                                 amount: inv.amount.toString(),
                                 due_date: inv.due_date,
                                 scheduled_time: inv.scheduled_time?.substring(0, 5) || '09:00',
-                                scheduled_template_key: inv.scheduled_template_key || 'before_due'
+                                scheduled_template_key: inv.scheduled_template_key || 'before_due',
+                                reminders_enabled: inv.reminders_enabled || ['before_due', 'due_today', 'after_due']
                               });
                               setIsModalOpen(true);
                             }}
@@ -625,36 +672,67 @@ export default function InvoicesPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase">Hora do Envio</label>
-                  <input 
-                    type="time" 
-                    required
-                    className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                    value={newInvoice.scheduled_time}
-                    onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_time: e.target.value })}
-                  />
+              {hasScheduledSupport && (
+                <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Hora do Envio</label>
+                    <input 
+                      type="time" 
+                      required
+                      className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                      value={newInvoice.scheduled_time}
+                      onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_time: e.target.value })}
+                    />
+                  </div>
+                  {hasRemindersSupport ? (
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-500 uppercase">Lembretes Ativos</label>
+                      <div className="bg-white border border-slate-200 rounded-xl p-2 max-h-[120px] overflow-y-auto space-y-1">
+                        {availableTemplates.map(t => (
+                          <label key={t.key} className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 p-1 rounded transition-all">
+                            <input 
+                              type="checkbox"
+                              className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
+                              checked={newInvoice.reminders_enabled?.includes(t.key)}
+                              onChange={(e) => {
+                                const enabled = newInvoice.reminders_enabled || [];
+                                if (e.target.checked) {
+                                  setNewInvoice({ ...newInvoice, reminders_enabled: [...enabled, t.key] });
+                                } else {
+                                  setNewInvoice({ ...newInvoice, reminders_enabled: enabled.filter(k => k !== t.key) });
+                                }
+                              }}
+                            />
+                            <span className="text-[10px] font-medium text-slate-600 truncate">{getTemplateTitle(t.key)}</span>
+                          </label>
+                        ))}
+                        {availableTemplates.length === 0 && (
+                          <p className="text-[10px] text-slate-400 italic p-1">Nenhum template</p>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-500 uppercase">Mensagem (Template)</label>
+                      <select 
+                        required
+                        className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                        value={newInvoice.scheduled_template_key}
+                        onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_template_key: e.target.value })}
+                      >
+                        {availableTemplates.map(t => (
+                          <option key={t.key} value={t.key}>
+                            {getTemplateTitle(t.key)}
+                          </option>
+                        ))}
+                        {availableTemplates.length === 0 && (
+                          <option value="before_due">Lembrete de Vencimento</option>
+                        )}
+                      </select>
+                    </div>
+                  )}
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase">Mensagem (Template)</label>
-                  <select 
-                    required
-                    className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                    value={newInvoice.scheduled_template_key}
-                    onChange={(e) => setNewInvoice({ ...newInvoice, scheduled_template_key: e.target.value })}
-                  >
-                    {availableTemplates.map(t => (
-                      <option key={t.key} value={t.key}>
-                        {t.name || t.key}
-                      </option>
-                    ))}
-                    {availableTemplates.length === 0 && (
-                      <option value="before_due">Lembrete de Vencimento</option>
-                    )}
-                  </select>
-                </div>
-              </div>
+              )}
               <div className="flex items-center gap-3 pt-4">
                 <button 
                   type="button"
@@ -667,7 +745,8 @@ export default function InvoicesPage() {
                       amount: '', 
                       due_date: '',
                       scheduled_time: '09:00',
-                      scheduled_template_key: 'before_due'
+                      scheduled_template_key: 'before_due',
+                      reminders_enabled: ['before_due', 'due_today', 'after_due']
                     });
                   }}
                   className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all"
@@ -852,7 +931,7 @@ export default function InvoicesPage() {
                         }}
                         className="w-full px-4 py-3 bg-white border border-slate-200 text-slate-700 rounded-xl text-sm font-bold hover:bg-indigo-50 hover:border-indigo-200 transition-all flex items-center justify-between group"
                       >
-                        {item.name || item.key}
+                        {getTemplateTitle(item.key)}
                         <Send size={16} className="text-slate-300 group-hover:text-indigo-600" />
                       </button>
                     ))}

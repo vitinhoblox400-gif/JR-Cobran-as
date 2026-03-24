@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS invoices (
   payment_details TEXT,
   payment_proof_url TEXT,
   payment_date DATE,
+  scheduled_time TIME DEFAULT '09:00',
+  scheduled_template_key TEXT DEFAULT 'before_due',
+  reminders_enabled TEXT[] DEFAULT ARRAY['before_due', 'due_today', 'after_due'],
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
@@ -46,6 +49,7 @@ CREATE TABLE IF NOT EXISTS message_templates (
   account_id UUID REFERENCES accounts(id) ON DELETE CASCADE,
   key TEXT NOT NULL,
   text TEXT NOT NULL,
+  offset_days INTEGER DEFAULT 0,
   updated_at TIMESTAMPTZ DEFAULT now(),
   UNIQUE(account_id, key)
 );

@@ -19,6 +19,7 @@ type Template = {
   id: string;
   key: string;
   text: string;
+  offset_days: number;
   updated_at: string;
 };
 
@@ -35,6 +36,7 @@ export default function TemplatesPage() {
   const [isInitModalOpen, setIsInitModalOpen] = useState(false);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hasOffsetSupport, setHasOffsetSupport] = useState(false);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -61,6 +63,10 @@ export default function TemplatesPage() {
       }
 
       setAccountId(id);
+
+      // Check for offset_days support
+      const { error: offsetError } = await supabase.from('message_templates').select('offset_days').limit(1);
+      setHasOffsetSupport(!offsetError);
 
       const { data, error } = await supabase
         .from('message_templates')
@@ -98,12 +104,12 @@ export default function TemplatesPage() {
     fetchTemplates();
   }, [fetchTemplates]);
 
-  const handleUpdateTemplate = async (id: string, text: string) => {
+  const handleUpdateTemplate = async (id: string, text: string, offset_days?: number) => {
     setSaving(id);
     try {
       const res = await fetch('/api/templates', {
         method: 'PATCH',
-        body: JSON.stringify({ id, text }),
+        body: JSON.stringify({ id, text, offset_days }),
         headers: { 'Content-Type': 'application/json' }
       });
       if (res.ok) {
@@ -156,19 +162,15 @@ export default function TemplatesPage() {
     setRunningCron(true);
     setCronResult(null);
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
-      };
-      const cronSecret = process.env.NEXT_PUBLIC_CRON_SECRET;
+      const { data: { session } } = await supabase.auth.getSession();
       
-      if (cronSecret) {
-        headers['Authorization'] = `Bearer ${cronSecret}`;
+      const headers: Record<string, string> = {};
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`;
       }
 
-      const res = await fetch('/api/cron/run-messages', { 
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ manual: true, accountId })
+      const res = await fetch('/api/cron/run-messages?manual=true', {
+        headers
       });
       const data = await res.json();
       setCronResult(data);
@@ -252,16 +254,16 @@ export default function TemplatesPage() {
 
   const getTemplateTitle = (key: string) => {
     switch (key) {
-      case 'before_due': return 'Lembrete: Vencimento (Padrão)';
-      case 'after_due': return 'Cobrança: Atraso (Padrão)';
-      case 'before_due_2d': return 'Lembrete: 2 Dias Antes do Vencimento';
-      case 'before_due_1d': return 'Lembrete: 1 Dia Antes do Vencimento';
+      case 'before_due': return 'Lembrete de Vencimento (Padrão)';
+      case 'after_due': return 'Aviso de Atraso (Padrão)';
+      case 'before_due_2d': return 'Lembrete: 2 dias antes';
+      case 'before_due_1d': return 'Lembrete: 1 dia antes';
       case 'due_today': return 'Aviso: Vencimento Hoje';
-      case 'after_due_1d': return 'Cobrança: 1 Dia de Atraso';
-      case 'after_due_3d': return 'Cobrança: 3 Dias de Atraso';
-      case 'after_due_7d': return 'Cobrança: 7 Dias de Atraso';
-      case 'paid_confirmation': return 'Confirmação: Pagamento Recebido';
-      default: return key;
+      case 'after_due_1d': return 'Aviso: 1 dia de atraso';
+      case 'after_due_3d': return 'Aviso: 3 dias de atraso';
+      case 'after_due_7d': return 'Aviso: 7 dias de atraso';
+      case 'paid_confirmation': return 'Confirmação de Pagamento';
+      default: return key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
     }
   };
 
@@ -348,26 +350,46 @@ export default function TemplatesPage() {
               />
 
               <div className="flex items-center justify-between pt-2">
-                <div className="flex items-center gap-2">
-                  <input 
-                    type="text" 
-                    placeholder="WhatsApp para teste"
-                    className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                    value={testNumber}
-                    onChange={(e) => setTestNumber(e.target.value)}
-                  />
-                  <button 
-                    disabled={sendingTest === t.id}
-                    onClick={() => handleSendTest(t.id, (document.getElementById(`text-${t.id}`) as HTMLTextAreaElement).value)}
-                    className="flex items-center gap-2 px-3 py-2 text-indigo-600 hover:bg-indigo-50 rounded-lg text-xs font-bold transition-all disabled:opacity-50"
-                  >
-                    {sendingTest === t.id ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                    Enviar Teste
-                  </button>
+                <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <input 
+                      type="text" 
+                      placeholder="WhatsApp para teste"
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                      value={testNumber}
+                      onChange={(e) => setTestNumber(e.target.value)}
+                    />
+                    <button 
+                      disabled={sendingTest === t.id}
+                      onClick={() => handleSendTest(t.id, (document.getElementById(`text-${t.id}`) as HTMLTextAreaElement).value)}
+                      className="flex items-center gap-2 px-3 py-2 text-indigo-600 hover:bg-indigo-50 rounded-lg text-xs font-bold transition-all disabled:opacity-50"
+                    >
+                      {sendingTest === t.id ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                      Enviar Teste
+                    </button>
+                  </div>
+                  <div className="h-4 w-px bg-slate-200" />
+                  {hasOffsetSupport && (
+                    <div className="flex items-center gap-2">
+                      <label className="text-[10px] text-slate-400 uppercase font-bold">Dias:</label>
+                      <input 
+                        type="number"
+                        className="w-12 px-2 py-1 text-xs border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-center font-bold"
+                        value={t.offset_days || 0}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value);
+                          setTemplates(templates.map(temp => temp.id === t.id ? { ...temp, offset_days: val } : temp));
+                        }}
+                      />
+                      <span className="text-[10px] text-slate-400 font-medium">
+                        {t.offset_days > 0 ? 'antes' : t.offset_days < 0 ? 'depois' : 'no dia'}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <button 
                   disabled={saving === t.id}
-                  onClick={() => handleUpdateTemplate(t.id, (document.getElementById(`text-${t.id}`) as HTMLTextAreaElement).value)}
+                  onClick={() => handleUpdateTemplate(t.id, (document.getElementById(`text-${t.id}`) as HTMLTextAreaElement).value, t.offset_days)}
                   className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 hover:bg-indigo-700 transition-all disabled:opacity-50"
                 >
                   {saving === t.id ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}

@@ -7,6 +7,9 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 
 export async function getAccountAction(accessToken?: string) {
+  // Validate accessToken
+  const isValidToken = accessToken && accessToken !== 'undefined' && accessToken !== 'null' && accessToken.includes('.');
+
   // Create a server-side client
   const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     auth: {
@@ -14,12 +17,12 @@ export async function getAccountAction(accessToken?: string) {
       autoRefreshToken: false,
     },
     global: {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      headers: isValidToken ? { Authorization: `Bearer ${accessToken}` } : {},
     },
   });
 
   let user = null;
-  if (accessToken) {
+  if (isValidToken) {
     const { data: { user: authUser } } = await supabase.auth.getUser(accessToken);
     user = authUser;
   }
@@ -101,7 +104,7 @@ export async function getAccountAction(accessToken?: string) {
       .insert({
         id: user.id,
         account_id: newAccount.id,
-        full_name: user.email?.split('@')[0] || 'Usuário',
+        full_name: (typeof user.email === 'string' && user.email.includes('@') ? user.email.split('@')[0] : 'Usuário'),
         email: user.email
       })
       .select('account_id, accounts(*)')

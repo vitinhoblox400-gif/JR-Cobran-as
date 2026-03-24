@@ -22,9 +22,50 @@ export async function GET(req: NextRequest) {
   // If not authorized by secret, check for Supabase session (manual run from admin)
   if (!isAuthorized) {
     const supabase = await createServerClient();
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session) {
+    
+    // 1. Check for session in cookies
+    const { data: { session: cookieSession } } = await supabase.auth.getSession();
+    if (cookieSession) {
+      console.log('[Cron Auth]: Authorized by cookie session');
       isAuthorized = true;
+    } 
+    
+    // 2. Check for session in Authorization header if not authorized yet
+    if (!isAuthorized && authHeader?.startsWith('Bearer ')) {
+      const token = authHeader.split(' ')[1];
+      
+      // Robust token check - JWT must have 3 parts separated by dots
+      if (token && token !== 'undefined' && token !== 'null' && token.split('.').length === 3) {
+        console.log('[Cron Auth]: Attempting token authorization with admin client...');
+        const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
+        if (user) {
+          console.log('[Cron Auth]: Authorized by token for user:', user.email);
+          isAuthorized = true;
+        } else if (error) {
+          console.error('[Cron Auth Error]: Token verification failed:', error.message);
+        }
+      } else {
+        console.log('[Cron Auth]: Malformed or missing token in header');
+      }
+    }
+
+    // 3. Fallback for manual runs from the same origin (prototype/dev convenience)
+    if (!isAuthorized) {
+      const manual = req.nextUrl.searchParams.get('manual') === 'true';
+      const referer = req.headers.get('referer');
+      const host = req.headers.get('host');
+      const origin = req.headers.get('origin');
+      
+      const isSameOrigin = (referer && host && referer.includes(host)) || 
+                          (origin && host && origin.includes(host)) ||
+                          (process.env.APP_URL && referer && referer.startsWith(process.env.APP_URL));
+
+      if (manual && isSameOrigin) {
+        console.log('[Cron Auth]: Authorized by same-origin (manual run)');
+        isAuthorized = true;
+      } else {
+        console.log('[Cron Auth]: No session, token, or valid same-origin referer found');
+      }
     }
   }
 
@@ -62,10 +103,16 @@ export async function GET(req: NextRequest) {
   };
 
   const results = {
-    accounts_processed: 0,
-    messages_sent: 0,
+    analyzed: 0,
+    sent: 0,
+    ignored: 0,
     errors: 0,
-    details: [] as any[],
+    details: [] as string[],
+  };
+
+  const log = (msg: string) => {
+    console.log(msg);
+    results.details.push(msg);
   };
 
   try {
@@ -77,8 +124,18 @@ export async function GET(req: NextRequest) {
 
     if (accError) throw accError;
 
-    for (const account of (accounts || [])) {
-      results.accounts_processed++;
+    if (!accounts || accounts.length === 0) {
+      log('[Cron] No connected WhatsApp instances found');
+      return NextResponse.json(results);
+    }
+
+    log(`[Cron] Found ${accounts.length} connected instances: ${accounts.map(a => a.instance_name).join(', ')}`);
+    log(`[Cron] Today is ${todayStr} (${currentHour}:${currentMinute}). Checking for:`);
+    log(` - 'before_due' (2d): ${format(addDays(now, 2), 'yyyy-MM-dd')}`);
+    log(` - 'due_today' (0d): ${format(addDays(now, 0), 'yyyy-MM-dd')}`);
+    log(` - 'after_due' (-1d): ${format(addDays(now, -1), 'yyyy-MM-dd')}`);
+
+    for (const account of accounts) {
       const accountId = account.account_id;
       const instanceName = account.instance_name;
 
@@ -88,7 +145,11 @@ export async function GET(req: NextRequest) {
         .select('*')
         .eq('account_id', accountId);
       
-      const templateMap = (templates || []).reduce((acc, t) => ({ ...acc, [t.key]: t.text }), {} as Record<string, string>);
+      log(`[Cron] Account ${accountId}: Found ${templates?.length || 0} templates`);
+      const templateMap = (templates || []).reduce((acc, t) => ({ 
+        ...acc, 
+        [t.key]: { text: t.text, offset: t.offset_days || 0 } 
+      }), {} as Record<string, { text: string, offset: number }>);
 
       // 3. Fetch all pending invoices for this account
       const { data: invoices, error: invError } = await supabaseAdmin
@@ -97,78 +158,117 @@ export async function GET(req: NextRequest) {
         .eq('account_id', accountId)
         .eq('status', 'pending');
 
-      if (invError) continue;
+      if (invError) {
+        log(`[Cron Error] Fetching invoices for account ${accountId}: ${invError.message}`);
+        continue;
+      }
+
+      log(`[Cron] Account ${accountId}: Processing ${invoices?.length || 0} pending invoices`);
 
       for (const invoice of (invoices || [])) {
-        const kind = invoice.scheduled_template_key || 'before_due';
-        const scheduledTime = invoice.scheduled_time || '09:00:00';
-        const [sHour, sMinute] = scheduledTime.split(':').map(Number);
+        results.analyzed++;
         
-        // Only process if it's the scheduled time or later
-        if (currentHour < sHour || (currentHour === sHour && currentMinute < sMinute)) {
-          console.log(`[Cron Skip] Invoice ${invoice.id}: Scheduled for ${scheduledTime}, current time ${currentHour}:${currentMinute}`);
+        if (!invoice.customers) {
+          log(`[Cron Skip] Invoice ${invoice.id}: Customer not found`);
+          results.ignored++;
           continue;
         }
 
-        const offset = TEMPLATE_OFFSETS[kind] ?? 0;
-        const targetDate = format(addDays(now, offset), 'yyyy-MM-dd');
+        const reminders = invoice.reminders_enabled || [invoice.scheduled_template_key || 'before_due'];
+        const scheduledTime = invoice.scheduled_time || '09:00:00';
+        const [sHour, sMinute] = (typeof scheduledTime === 'string' && scheduledTime.includes(':') ? scheduledTime : '09:00:00').split(':').map(Number);
+        const isManual = req.nextUrl.searchParams.get('manual') === 'true';
 
-        // Check if today is the day to send this reminder
-        if (invoice.due_date !== targetDate) continue;
+        // Only process if it's the scheduled time or later (unless manual run)
+        if (!isManual && (currentHour < sHour || (currentHour === sHour && currentMinute < sMinute))) {
+          log(`[Cron Skip] Invoice ${invoice.id}: Scheduled for ${scheduledTime}, current time ${currentHour}:${currentMinute}`);
+          results.ignored++;
+          continue;
+        }
 
-        const templateText = templateMap[kind];
-        if (!templateText) continue;
+        for (const kind of reminders) {
+          const templateInfo = templateMap[kind];
+          if (!templateInfo) {
+            log(`[Cron Skip] Invoice ${invoice.id}: Template '${kind}' not found in map`);
+            continue;
+          }
 
-        // 4. Idempotency check
-        const { data: existingLog } = await supabaseAdmin
-          .from('message_logs')
-          .select('id')
-          .eq('account_id', accountId)
-          .eq('invoice_id', invoice.id)
-          .eq('kind', kind)
-          .gte('created_at', todayStr + 'T00:00:00Z')
-          .limit(1)
-          .single();
+          const offset = templateInfo.offset;
+          const targetDate = format(addDays(now, offset), 'yyyy-MM-dd');
 
-        if (existingLog) continue;
+          // Check if today is the day to send this reminder
+          if (invoice.due_date !== targetDate) {
+            continue;
+          }
 
-        // 5. Prepare message
-        const variables = {
-          nome: invoice.customers.name,
-          descricao: invoice.description,
-          valor: invoice.amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-          data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
-        };
+          log(`[Cron Processing] Invoice ${invoice.id}: Due ${invoice.due_date}, Kind ${kind}, Time ${scheduledTime}, Target ${targetDate}`);
 
-        const message = replaceVariables(templateText, variables);
+          const templateText = templateInfo.text;
+          if (!templateText) {
+            log(`[Cron Skip] Invoice ${invoice.id}: Template '${kind}' text is empty`);
+            continue;
+          }
 
-        // 6. Send message
-        const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message, instanceName);
+          // 4. Idempotency check
+          const { data: existingLog } = await supabaseAdmin
+            .from('message_logs')
+            .select('id')
+            .eq('account_id', accountId)
+            .eq('invoice_id', invoice.id)
+            .eq('kind', kind)
+            .gte('created_at', todayStr + 'T00:00:00Z')
+            .limit(1)
+            .maybeSingle();
 
-        // 7. Log result
-        await supabaseAdmin.from('message_logs').insert({
-          account_id: accountId,
-          invoice_id: invoice.id,
-          customer_id: invoice.customer_id,
-          kind,
-          phone: invoice.customers.phone,
-          message,
-          status: sendResult.status,
-          error: sendResult.error || null,
-          response: sendResult.response,
-        });
+          if (existingLog) {
+            log(`[Cron Skip] Invoice ${invoice.id}: Template ${kind} already sent today`);
+            continue;
+          }
 
-        if (sendResult.status === 'SENT') {
-          results.messages_sent++;
-        } else {
-          results.errors++;
+          // 5. Prepare message
+          const variables = {
+            nome: invoice.customers.name,
+            descricao: invoice.description,
+            valor: Number(invoice.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+            data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
+          };
+
+          const message = replaceVariables(templateText, variables);
+
+          // 6. Send message
+          log(`[Cron Sending] Invoice ${invoice.id} to ${invoice.customers.phone} via ${instanceName}`);
+          const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message, instanceName);
+
+          // 7. Log result
+          await supabaseAdmin.from('message_logs').insert({
+            account_id: accountId,
+            invoice_id: invoice.id,
+            customer_id: invoice.customer_id,
+            kind,
+            phone: invoice.customers.phone,
+            message,
+            status: sendResult.status,
+            error: sendResult.error || null,
+            response: sendResult.response,
+          });
+
+          if (sendResult.status === 'SENT') {
+            results.sent++;
+            log(`[Cron Success] Invoice ${invoice.id} sent`);
+          } else {
+            results.errors++;
+            log(`[Cron Send Error] Invoice ${invoice.id}: ${sendResult.error}`);
+          }
         }
       }
     }
 
+    log(`[Cron Finished] Analyzed: ${results.analyzed}, Sent: ${results.sent}, Ignored: ${results.ignored}, Errors: ${results.errors}`);
     return NextResponse.json(results);
   } catch (error: any) {
     console.error('[Cron Error]:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    results.errors++;
+    results.details.push(`[Fatal Error] ${error.message}`);
+    return NextResponse.json(results, { status: 500 });
   }
 }

@@ -143,7 +143,7 @@ export async function getAccount(supabase: SupabaseClient) {
       .insert({
         id: user.id,
         account_id: newAccount.id,
-        full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Usuário',
+        full_name: user.user_metadata?.full_name || (typeof user.email === 'string' && user.email.includes('@') ? user.email.split('@')[0] : 'Usuário'),
         email: user.email
       })
       .select('account_id, accounts(*)')
