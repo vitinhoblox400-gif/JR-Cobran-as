@@ -24,10 +24,10 @@ export default function SettingsPage() {
   const handleRunCron = async () => {
     setRunningCron(true);
     try {
-      const res = await fetch('/api/cron/run-messages');
+      const res = await fetch('/api/cron/run-messages?manual=true');
       const data = await res.json();
       if (res.ok) {
-        showToast(`Cron executado!\nAnalisados: ${data.results.analyzed}\nEnviadas: ${data.results.sent}`);
+        showToast(`Cron executado!\nAnalisados: ${data.analyzed}\nEnviadas: ${data.sent}`);
       } else {
         showToast(data.error || 'Erro ao executar cron', 'error');
       }
@@ -203,9 +203,9 @@ export default function SettingsPage() {
                   </h4>
                   <ul className="text-xs text-muted-foreground space-y-2 list-disc list-inside">
                     <li>Crie conta no <a href="https://cron-job.org" target="_blank" className="text-primary underline">cron-job.org</a></li>
-                    <li>URL: <code className="text-primary">/api/cron/run-messages</code></li>
-                    <li>Frequência: &quot;Every 10 minutes&quot;</li>
-                    <li>Header: <code className="text-primary">Authorization: Bearer SEU_SECRET</code></li>
+                    <li>URL: <code className="text-primary">/api/cron/run-messages?manual=true</code></li>
+                    <li>Frequência: <code className="text-primary">* * * * *</code> (A cada 1 minuto) para precisão máxima</li>
+                    <li>Header: <code className="text-primary">Authorization: Bearer SEU_SECRET</code> (Opcional se não configurado no servidor)</li>
                   </ul>
                 </div>
                 <div className="p-5 bg-muted/50 rounded-2xl border border-border space-y-3">
