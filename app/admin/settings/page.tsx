@@ -24,7 +24,7 @@ export default function SettingsPage() {
   const handleRunCron = async () => {
     setRunningCron(true);
     try {
-      const res = await fetch('/api/cron/run-messages?manual=true');
+      const res = await fetch('/cron-run?manual=true');
       const data = await res.json();
       if (res.ok) {
         showToast(`Cron executado!\nAnalisados: ${data.analyzed}\nEnviadas: ${data.sent}`);
@@ -203,7 +203,7 @@ export default function SettingsPage() {
                   </h4>
                   <ul className="text-xs text-muted-foreground space-y-2 list-disc list-inside">
                     <li>Crie conta no <a href="https://cron-job.org" target="_blank" className="text-primary underline">cron-job.org</a></li>
-                    <li>URL: <code className="text-primary">/api/cron/run-messages?manual=true</code></li>
+                    <li>URL: <code className="text-primary">/cron-run?manual=true</code></li>
                     <li>Frequência: <code className="text-primary">* * * * *</code> (A cada 1 minuto) para precisão máxima</li>
                     <li>Header: <code className="text-primary">Authorization: Bearer SEU_SECRET</code> (Opcional se não configurado no servidor)</li>
                   </ul>

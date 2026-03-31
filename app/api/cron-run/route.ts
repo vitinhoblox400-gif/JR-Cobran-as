@@ -5,9 +5,12 @@ import { sendWhatsAppMessage, replaceVariables } from '@/lib/whatsapp';
 import { format, addDays } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
 
+export const dynamic = 'force-dynamic';
+
 const TIMEZONE = 'America/Sao_Paulo';
 
 export async function GET(req: NextRequest) {
+  console.log('[Cron] Request received at /api/cron-run (GET)');
   // 0. Security check
   const authHeader = req.headers.get('authorization');
   const isVercelCron = req.headers.get('x-vercel-cron') === '1';
@@ -283,4 +286,9 @@ export async function GET(req: NextRequest) {
     results.details.push(`[Fatal Error] ${error.message}`);
     return NextResponse.json(results, { status: 500 });
   }
+}
+
+export async function POST(req: NextRequest) {
+  console.log('[Cron] Request received at /api/cron-run (POST)');
+  return GET(req);
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { getAccount } from '@/lib/supabase/account';
 import { 
@@ -25,10 +25,64 @@ export default function Dashboard() {
     paidInvoices: 0,
     totalAmount: 0,
   });
+  const [lastCronRun, setLastCronRun] = useState<string | null>(null);
+  const [isRunningCron, setIsRunningCron] = useState(false);
   const [recentActivity, setRecentActivity] = useState<any[]>([]);
   const [upcomingDue, setUpcomingDue] = useState<any[]>([]);
+  const [aiInsight, setAiInsight] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const fetchAiInsight = useCallback(async (invoices: any[]) => {
+    if (invoices.length === 0) return;
+    try {
+      const { GoogleGenAI } = await import('@google/genai');
+      const ai = new GoogleGenAI({ apiKey: process.env.NEXT_PUBLIC_GEMINI_API_KEY || '' });
+      
+      const prompt = `Analise estas faturas pendentes e dê uma dica curta (máx 150 caracteres) de cobrança ou insight financeiro para o administrador:
+      ${invoices.slice(0, 5).map(i => `- ${i.customers?.name || 'Cliente'}: R$ ${i.amount} (Vence: ${i.due_date})`).join('\n')}
+      Seja direto, profissional e motivador.`;
+
+      const result = await ai.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: prompt
+      });
+      setAiInsight(result.text || null);
+    } catch (err) {
+      console.error('AI Insight error:', err);
+    }
+  }, []);
+
+  const runCron = useCallback(async (manual = false) => {
+    if (isRunningCron) return;
+    setIsRunningCron(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch(`/cron-run?manual=${manual}`, {
+        headers: {
+          'Authorization': `Bearer ${session?.access_token}`
+        }
+      });
+      const data = await response.json();
+      console.log('Cron run result:', data);
+      if (data.sent > 0) {
+        // Refresh activity if messages were sent
+        const { accountId } = await getAccount(supabase);
+        const { data: recentLogs } = await supabase
+          .from('message_logs')
+          .select('*, customers(name)')
+          .eq('account_id', accountId)
+          .order('created_at', { ascending: false })
+          .limit(5);
+        setRecentActivity(recentLogs || []);
+      }
+      setLastCronRun(new Date().toISOString());
+    } catch (err) {
+      console.error('Failed to run cron:', err);
+    } finally {
+      setIsRunningCron(false);
+    }
+  }, [supabase, isRunningCron]);
 
   useEffect(() => {
     async function fetchStats() {
@@ -47,12 +101,14 @@ export default function Dashboard() {
           { count: customersCount },
           { data: invoices },
           { data: recentLogs },
-          { data: upcoming }
+          { data: upcoming },
+          { data: accountData }
         ] = await Promise.all([
           supabase.from('customers').select('*', { count: 'exact', head: true }).eq('account_id', accountId),
           supabase.from('invoices').select('amount, status').eq('account_id', accountId),
           supabase.from('message_logs').select('*, customers(name)').eq('account_id', accountId).order('created_at', { ascending: false }).limit(5),
-          supabase.from('invoices').select('*, customers(name)').eq('account_id', accountId).eq('status', 'pending').order('due_date', { ascending: true }).limit(5)
+          supabase.from('invoices').select('*, customers(name)').eq('account_id', accountId).eq('status', 'pending').order('due_date', { ascending: true }).limit(5),
+          supabase.from('accounts').select('last_cron_run').eq('id', accountId).single()
         ]);
 
         const pending = invoices?.filter(i => i.status === 'pending') || [];
@@ -67,6 +123,20 @@ export default function Dashboard() {
         });
         setRecentActivity(recentLogs || []);
         setUpcomingDue(upcoming || []);
+        setLastCronRun(accountData?.last_cron_run || null);
+
+        if (upcoming && upcoming.length > 0) {
+          fetchAiInsight(upcoming);
+        }
+
+        // Lazy Cron: If not run today, run it now
+        const today = new Date().toISOString().split('T')[0];
+        const lastRunDate = accountData?.last_cron_run ? new Date(accountData.last_cron_run).toISOString().split('T')[0] : null;
+        
+        if (lastRunDate !== today) {
+          console.log('Triggering lazy cron...');
+          runCron(false);
+        }
       } catch (error) {
         console.error('Error fetching stats:', error);
         setError('Erro ao carregar estatísticas.');
@@ -76,7 +146,7 @@ export default function Dashboard() {
     }
 
     fetchStats();
-  }, [supabase]);
+  }, [supabase, fetchAiInsight, runCron]);
 
   const cards = [
     { name: 'Total Clientes', value: stats.totalCustomers, icon: Users, color: 'text-blue-600', bg: 'bg-blue-50' },
@@ -106,14 +176,63 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-10">
-      <div className="relative">
+      <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="absolute -left-10 -top-10 w-40 h-40 bg-primary/10 blur-[100px] rounded-full"></div>
-        <h2 className="text-3xl font-black tracking-tight flex items-center gap-3">
-          <LayoutDashboard className="text-primary" size={32} />
-          Dashboard
-        </h2>
-        <p className="text-muted-foreground text-sm font-medium mt-1">Visão analítica e tecnológica do seu ecossistema de cobranças.</p>
+        <div>
+          <h2 className="text-3xl font-black tracking-tight flex items-center gap-3">
+            <LayoutDashboard className="text-primary" size={32} />
+            Dashboard
+          </h2>
+          <p className="text-muted-foreground text-sm font-medium mt-1">Visão analítica e tecnológica do seu ecossistema de cobranças.</p>
+        </div>
+        
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="flex items-center gap-3 bg-card/50 backdrop-blur-md p-2 pl-4 rounded-2xl border border-border"
+        >
+          <div className="flex flex-col">
+            <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Status de Lembretes</span>
+            <span className="text-xs font-bold">
+              {isRunningCron ? (
+                <span className="text-primary animate-pulse">Processando...</span>
+              ) : lastCronRun ? (
+                `Última execução: ${new Date(lastCronRun).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+              ) : (
+                'Aguardando execução'
+              )}
+            </span>
+          </div>
+          <button
+            onClick={() => runCron(true)}
+            disabled={isRunningCron}
+            className={`p-3 rounded-xl transition-all duration-300 ${
+              isRunningCron 
+                ? 'bg-muted text-muted-foreground cursor-not-allowed' 
+                : 'bg-primary text-primary-foreground hover:shadow-[0_0_20px_rgba(var(--primary),0.4)] active:scale-95'
+            }`}
+            title="Executar lembretes agora"
+          >
+            <Zap size={18} fill={isRunningCron ? 'none' : 'currentColor'} className={isRunningCron ? 'animate-spin' : ''} />
+          </button>
+        </motion.div>
       </div>
+
+      {aiInsight && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-primary/5 border border-primary/20 p-4 rounded-2xl flex items-center gap-4"
+        >
+          <div className="bg-primary/10 p-2 rounded-lg text-primary">
+            <Zap size={20} />
+          </div>
+          <div className="flex-1">
+            <p className="text-xs font-black uppercase tracking-widest text-primary mb-0.5">Insight da IA</p>
+            <p className="text-sm font-medium text-muted-foreground italic">&quot;{aiInsight}&quot;</p>
+          </div>
+        </motion.div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         {cards.map((card, idx) => (

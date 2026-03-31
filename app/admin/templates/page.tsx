@@ -169,7 +169,7 @@ export default function TemplatesPage() {
         headers['Authorization'] = `Bearer ${session.access_token}`;
       }
 
-      const res = await fetch('/api/cron/run-messages?manual=true', {
+      const res = await fetch('/cron-run?manual=true', {
         headers
       });
       const data = await res.json();

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   name TEXT NOT NULL,
   slug TEXT UNIQUE NOT NULL,
   plan TEXT DEFAULT 'free',
+  last_cron_run TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now()
 );
