@@ -27,6 +27,7 @@ export default function Dashboard() {
   });
   const [lastCronRun, setLastCronRun] = useState<string | null>(null);
   const [isRunningCron, setIsRunningCron] = useState(false);
+  const isRunningCronRef = React.useRef(false);
   const [recentActivity, setRecentActivity] = useState<any[]>([]);
   const [upcomingDue, setUpcomingDue] = useState<any[]>([]);
   const [aiInsight, setAiInsight] = useState<string | null>(null);
@@ -35,26 +36,75 @@ export default function Dashboard() {
 
   const fetchAiInsight = useCallback(async (invoices: any[]) => {
     if (invoices.length === 0) return;
-    try {
-      const { GoogleGenAI } = await import('@google/genai');
-      const ai = new GoogleGenAI({ apiKey: process.env.NEXT_PUBLIC_GEMINI_API_KEY || '' });
-      
-      const prompt = `Analise estas faturas pendentes e dê uma dica curta (máx 150 caracteres) de cobrança ou insight financeiro para o administrador:
-      ${invoices.slice(0, 5).map(i => `- ${i.customers?.name || 'Cliente'}: R$ ${i.amount} (Vence: ${i.due_date})`).join('\n')}
-      Seja direto, profissional e motivador.`;
+    
+    // Persistent cache to avoid redundant calls across sessions/refreshes
+    const cacheKey = `ai_insight_v2_${invoices.length}_${invoices[0].id}`;
+    const cachedData = localStorage.getItem(cacheKey);
+    
+    if (cachedData) {
+      try {
+        const { text, timestamp } = JSON.parse(cachedData);
+        // Cache valid for 1 hour
+        if (Date.now() - timestamp < 60 * 60 * 1000) {
+          setAiInsight(text);
+          return;
+        }
+      } catch (e) {
+        localStorage.removeItem(cacheKey);
+      }
+    }
 
-      const result = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: prompt
-      });
-      setAiInsight(result.text || null);
-    } catch (err) {
-      console.error('AI Insight error:', err);
+    const callApi = async (retries = 2, delay = 2000): Promise<string | null> => {
+      try {
+        const { GoogleGenAI } = await import('@google/genai');
+        const ai = new GoogleGenAI({ apiKey: process.env.NEXT_PUBLIC_GEMINI_API_KEY || '' });
+        
+        const prompt = `Analise estas faturas pendentes e dê uma dica curta (máx 150 caracteres) de cobrança ou insight financeiro para o administrador:
+        ${invoices.slice(0, 5).map(i => `- ${i.customers?.name || 'Cliente'}: R$ ${i.amount} (Vence: ${i.due_date})`).join('\n')}
+        Seja direto, profissional e motivador.`;
+
+        const result = await ai.models.generateContent({
+          model: 'gemini-3-flash-preview',
+          contents: prompt
+        });
+        
+        const text = result.text || null;
+        if (text) {
+          localStorage.setItem(cacheKey, JSON.stringify({ text, timestamp: Date.now() }));
+        }
+        return text;
+      } catch (err: any) {
+        const isQuotaError = err?.message?.includes('429') || err?.status === 'RESOURCE_EXHAUSTED';
+        const isInternalError = err?.message?.includes('500') || err?.status === 'INTERNAL';
+        
+        if ((isQuotaError || isInternalError) && retries > 0) {
+          console.log(`AI Insight: ${isQuotaError ? 'Quota limit' : 'Internal error'}, retrying in ${delay}ms... (${retries} left)`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+          return callApi(retries - 1, delay * 2);
+        }
+        
+        throw err;
+      }
+    };
+
+    try {
+      const text = await callApi();
+      setAiInsight(text);
+    } catch (err: any) {
+      // Silent failure for quota errors to avoid console noise
+      const isQuotaError = err?.message?.includes('429') || err?.status === 'RESOURCE_EXHAUSTED';
+      if (!isQuotaError) {
+        console.error('AI Insight error:', err);
+      } else {
+        console.warn('AI Insight: Quota exhausted. Insight will be hidden.');
+      }
+      setAiInsight(null);
     }
   }, []);
 
   const runCron = useCallback(async (manual = false) => {
-    if (isRunningCron) return;
+    if (isRunningCronRef.current) return;
+    isRunningCronRef.current = true;
     setIsRunningCron(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -80,9 +130,10 @@ export default function Dashboard() {
     } catch (err) {
       console.error('Failed to run cron:', err);
     } finally {
+      isRunningCronRef.current = false;
       setIsRunningCron(false);
     }
-  }, [supabase, isRunningCron]);
+  }, [supabase]);
 
   useEffect(() => {
     async function fetchStats() {
