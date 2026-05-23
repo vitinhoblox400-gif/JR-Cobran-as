@@ -197,12 +197,6 @@ export async function GET(req: NextRequest) {
 
           let shouldSendToday = todayStr === dispatchDate;
 
-          // Se a data de envio já passou, e é uma notificação pós-vencimento (offset <= 0),
-          // ativamos o envio para que as faturas atrasadas (cadastradas retroativamente) sejam notificadas hoje.
-          if (!shouldSendToday && offset <= 0 && todayStr > dispatchDate) {
-            shouldSendToday = true;
-          }
-
           // Se ainda assim não devemos enviar hoje (por exemplo, é antes do vencimento e o dia ainda não chegou)
           if (!shouldSendToday) {
             continue;
