@@ -172,15 +172,10 @@ export async function GET(req: NextRequest) {
         const scheduledTime = invoice.scheduled_time || '09:00:00';
         const [sHour, sMinute] = (typeof scheduledTime === 'string' && scheduledTime.includes(':') ? scheduledTime : '09:00:00').split(':').map(Number);
         
-        const isPastDue = new Date(invoice.due_date + 'T23:59:59') < new Date(todayStr + 'T00:00:00');
-        const isToday = invoice.due_date === todayStr;
-        const isFuture = !isToday && !isPastDue;
-
-        if (isFuture && !isManual) {
-          continue;
-        }
-
-        if (isToday && !isManual && (currentHour < sHour || (currentHour === sHour && currentMinute < sMinute))) {
+        // Se a hora atual de hoje ainda não chegou na hora agendada, e NÃO é chamada manual
+        // bloqueamos o envio. Lembretes 'atrasados' (já passaram do dia) poderiam rodar em 00h, mas manter
+        // a hora agendada é consistente para a pessoa não receber de madrugada.
+        if (!isManual && (currentHour < sHour || (currentHour === sHour && currentMinute < sMinute))) {
           log(`[Cron Skip] Invoice ${invoice.id}: Scheduled for ${scheduledTime}, current time ${currentHour}:${currentMinute}`);
           results.ignored++;
           continue;
@@ -194,14 +189,26 @@ export async function GET(req: NextRequest) {
           }
 
           const offset = templateInfo.offset;
-          const targetDate = format(addDays(now, offset), 'yyyy-MM-dd');
+          
+          // Calcula a data exata em que esta mensagem deveria ser enviada
+          // offset > 0 (ex: 2): dispatchDate = due_date - 2
+          // offset <= 0 (ex: -7): dispatchDate = due_date + 7
+          const dispatchDate = format(addDays(new Date(invoice.due_date + 'T12:00:00Z'), -offset), 'yyyy-MM-dd');
 
-          // Check if today is the day to send this reminder
-          if (invoice.due_date !== targetDate) {
+          let shouldSendToday = todayStr === dispatchDate;
+
+          // Se a data de envio já passou, e é uma notificação pós-vencimento (offset <= 0),
+          // ativamos o envio para que as faturas atrasadas (cadastradas retroativamente) sejam notificadas hoje.
+          if (!shouldSendToday && offset <= 0 && todayStr > dispatchDate) {
+            shouldSendToday = true;
+          }
+
+          // Se ainda assim não devemos enviar hoje (por exemplo, é antes do vencimento e o dia ainda não chegou)
+          if (!shouldSendToday) {
             continue;
           }
 
-          log(`[Cron Processing] Invoice ${invoice.id}: Due ${invoice.due_date}, Kind ${kind}, Time ${scheduledTime}, Target ${targetDate}`);
+          log(`[Cron Processing] Invoice ${invoice.id}: Due ${invoice.due_date}, Kind ${kind}, Time ${scheduledTime}, Target ${dispatchDate}`);
 
           const templateText = templateInfo.text;
           if (!templateText) {
@@ -209,19 +216,19 @@ export async function GET(req: NextRequest) {
             continue;
           }
 
-          // 4. Idempotency check
+          // 4. Idempotency check: Verifica se ESSA mensagem para ESTA fatura JÁ FOI ENVIADA em ALGUM MOMENTO.
+          // Isso impede que enviar notificações retroativas cause spam todos os dias.
           const { data: existingLog } = await supabaseAdmin
             .from('message_logs')
             .select('id')
             .eq('account_id', accountId)
             .eq('invoice_id', invoice.id)
             .eq('kind', kind)
-            .gte('created_at', todayStr + 'T00:00:00Z')
             .limit(1)
             .maybeSingle();
 
           if (existingLog) {
-            log(`[Cron Skip] Invoice ${invoice.id}: Template ${kind} already sent today`);
+            log(`[Cron Skip] Invoice ${invoice.id}: Template ${kind} already sent EVER`);
             continue;
           }
 

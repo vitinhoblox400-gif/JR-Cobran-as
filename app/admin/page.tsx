@@ -179,15 +179,6 @@ export default function Dashboard() {
         if (upcoming && upcoming.length > 0) {
           fetchAiInsight(upcoming);
         }
-
-        // Lazy Cron: If not run today, run it now
-        const today = new Date().toISOString().split('T')[0];
-        const lastRunDate = accountData?.last_cron_run ? new Date(accountData.last_cron_run).toISOString().split('T')[0] : null;
-        
-        if (lastRunDate !== today) {
-          console.log('Triggering lazy cron...');
-          runCron(false);
-        }
       } catch (error) {
         console.error('Error fetching stats:', error);
         setError('Erro ao carregar estatísticas.');
