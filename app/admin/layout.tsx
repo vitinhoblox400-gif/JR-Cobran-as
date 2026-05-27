@@ -98,7 +98,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     // Ping cron in background every 5 minutes while the panel is left open.
     // This helps circumvent the lack of Vercel crons in preview.
     const runCron = () => {
-      fetch('/cron-run?ping=true', { method: 'POST' }).catch(() => {});
+      fetch('/cron-run?manual=true').catch(() => {});
     };
     runCron(); // run once on layout mount
     const interval = setInterval(runCron, 1000 * 60); // every 1 min

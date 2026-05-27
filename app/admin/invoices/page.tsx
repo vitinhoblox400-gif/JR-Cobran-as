@@ -839,21 +839,21 @@ export default function InvoicesPage() {
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-card text-card-foreground border border-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
+              className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
             >
-              <div className="p-6 border-b border-border flex items-center justify-between">
+              <div className="p-6 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-emerald-500/10 text-emerald-500 rounded-full flex items-center justify-center">
+                  <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center">
                     <DollarSign size={20} />
                   </div>
                   <div>
-                    <h3 className="text-lg font-bold text-foreground">Confirmar Pagamento</h3>
-                    <p className="text-muted-foreground text-xs">Preencha os detalhes do recebimento.</p>
+                    <h3 className="text-lg font-bold text-slate-800">Confirmar Pagamento</h3>
+                    <p className="text-slate-500 text-xs">Preencha os detalhes do recebimento.</p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-xs text-muted-foreground uppercase font-bold">Valor</p>
-                  <p className="text-lg font-bold text-primary">
+                  <p className="text-xs text-slate-400 uppercase font-bold">Valor</p>
+                  <p className="text-lg font-bold text-indigo-600">
                     {Number(selectedInvoice?.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                   </p>
                 </div>
@@ -862,9 +862,9 @@ export default function InvoicesPage() {
               <div className="p-6 space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Forma de Pagamento</label>
+                    <label className="text-xs font-bold text-slate-500 uppercase">Forma de Pagamento</label>
                     <select 
-                      className="w-full px-4 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all font-medium text-foreground [&>option]:bg-background"
+                      className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-medium"
                       value={paymentMethod}
                       onChange={(e) => setPaymentMethod(e.target.value as any)}
                     >
@@ -873,10 +873,10 @@ export default function InvoicesPage() {
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Data do Pagamento</label>
+                    <label className="text-xs font-bold text-slate-500 uppercase">Data do Pagamento</label>
                     <input 
                       type="date"
-                      className="w-full px-4 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all font-medium text-foreground"
+                      className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-medium"
                       value={paymentDate}
                       onChange={(e) => setPaymentDate(e.target.value)}
                     />
@@ -885,17 +885,17 @@ export default function InvoicesPage() {
 
                 {paymentMethod === 'dinheiro' ? (
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Observações / Detalhes</label>
+                    <label className="text-xs font-bold text-slate-500 uppercase">Observações / Detalhes</label>
                     <textarea 
                       placeholder="Ex: Recebido em mãos, troco para R$ 50..."
-                      className="w-full px-4 py-2 bg-background border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all min-h-[80px] resize-none text-foreground cursor-text"
+                      className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all min-h-[80px] resize-none"
                       value={paymentDetails}
                       onChange={(e) => setPaymentDetails(e.target.value)}
                     />
                   </div>
                 ) : (
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Comprovante (Opcional)</label>
+                    <label className="text-xs font-bold text-slate-500 uppercase">Comprovante (Opcional)</label>
                     <div className="relative">
                       <input 
                         type="file"
@@ -906,15 +906,15 @@ export default function InvoicesPage() {
                       />
                       <label 
                         htmlFor="payment-proof"
-                        className="flex items-center justify-center gap-2 w-full px-4 py-4 border-2 border-dashed border-border rounded-xl hover:border-primary hover:bg-primary/5 transition-all cursor-pointer group"
+                        className="flex items-center justify-center gap-2 w-full px-4 py-4 border-2 border-dashed border-slate-200 rounded-xl hover:border-indigo-400 hover:bg-indigo-50 transition-all cursor-pointer group"
                       >
                         {paymentProof ? (
-                          <div className="flex items-center gap-2 text-primary font-medium">
+                          <div className="flex items-center gap-2 text-indigo-600 font-medium">
                             <ImageIcon size={18} />
                             <span className="text-sm truncate max-w-[200px]">{paymentProof.name}</span>
                           </div>
                         ) : (
-                          <div className="flex flex-col items-center gap-1 text-muted-foreground group-hover:text-primary">
+                          <div className="flex flex-col items-center gap-1 text-slate-400 group-hover:text-indigo-500">
                             <Upload size={24} />
                             <span className="text-xs font-bold uppercase">Upload do Comprovante</span>
                           </div>
@@ -924,22 +924,22 @@ export default function InvoicesPage() {
                   </div>
                 )}
 
-                <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-xl flex gap-3">
-                  <AlertTriangle size={18} className="text-amber-500 shrink-0" />
-                  <p className="text-xs text-amber-500/90 leading-relaxed">
+                <div className="bg-amber-50 p-4 rounded-xl flex gap-3">
+                  <AlertTriangle size={18} className="text-amber-600 shrink-0" />
+                  <p className="text-xs text-amber-700 leading-relaxed">
                     Ao confirmar, o status da fatura mudará para <strong>Pago</strong> e uma mensagem automática de confirmação será enviada para o cliente via WhatsApp.
                   </p>
                 </div>
               </div>
 
-              <div className="p-6 bg-muted/30 border-t border-border flex items-center gap-3">
+              <div className="p-6 bg-slate-50 border-t border-slate-100 flex items-center gap-3">
                 <button 
                   disabled={isProcessing}
                   onClick={() => {
                     setIsConfirmModalOpen(false);
                     setPaymentProof(null);
                   }}
-                  className="flex-1 px-4 py-2 border border-border text-foreground rounded-xl text-sm font-bold hover:bg-muted transition-all disabled:opacity-50"
+                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-white transition-all disabled:opacity-50"
                 >
                   Cancelar
                 </button>
@@ -969,22 +969,22 @@ export default function InvoicesPage() {
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-card text-card-foreground border border-border rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden"
+              className="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden"
             >
               <div className="p-8 text-center space-y-4">
-                <div className="w-16 h-16 bg-primary/10 text-primary rounded-full flex items-center justify-center mx-auto mb-2">
+                <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-2">
                   <Send size={32} />
                 </div>
-                <h3 className="text-xl font-bold text-foreground">Enviar Cobrança Manual</h3>
-                <div className="bg-background border border-border p-3 rounded-xl inline-block">
-                  <p className="text-xs font-bold text-muted-foreground uppercase">Cliente</p>
-                  <p className="text-sm font-bold text-primary">{selectedInvoice?.customers?.name}</p>
+                <h3 className="text-xl font-bold text-slate-800">Enviar Cobrança Manual</h3>
+                <div className="bg-slate-50 p-3 rounded-xl inline-block">
+                  <p className="text-xs font-bold text-slate-500 uppercase">Cliente</p>
+                  <p className="text-sm font-bold text-indigo-600">{selectedInvoice?.customers?.name}</p>
                 </div>
-                <p className="text-muted-foreground text-sm">
+                <p className="text-slate-500 text-sm">
                   Escolha qual template de mensagem deseja enviar ou edite o texto antes de disparar.
                 </p>
               </div>
-              <div className="p-6 bg-muted/30 border-t border-border space-y-4 max-h-[500px] overflow-y-auto">
+              <div className="p-6 bg-slate-50 space-y-4 max-h-[500px] overflow-y-auto">
                 {!selectedTemplate ? (
                   <div className="space-y-3">
                     {availableTemplates.map((item) => (
@@ -995,14 +995,14 @@ export default function InvoicesPage() {
                           console.log(`[Manual Send UI] Template button clicked: ${item.key}`);
                           prepareManualSend(item.key);
                         }}
-                        className="w-full px-4 py-3 bg-background border border-border text-foreground rounded-xl text-sm font-bold hover:bg-primary/5 hover:border-primary/30 transition-all flex items-center justify-between group"
+                        className="w-full px-4 py-3 bg-white border border-slate-200 text-slate-700 rounded-xl text-sm font-bold hover:bg-indigo-50 hover:border-indigo-200 transition-all flex items-center justify-between group"
                       >
                         {getTemplateTitle(item.key)}
-                        <Send size={16} className="text-muted-foreground group-hover:text-primary transition-colors" />
+                        <Send size={16} className="text-slate-300 group-hover:text-indigo-600" />
                       </button>
                     ))}
                     {availableTemplates.length === 0 && (
-                      <p className="text-center text-muted-foreground text-sm py-4">Nenhum template encontrado.</p>
+                      <p className="text-center text-slate-400 text-sm py-4">Nenhum template encontrado.</p>
                     )}
                   </div>
                 ) : (
@@ -1013,23 +1013,23 @@ export default function InvoicesPage() {
                           setSelectedTemplate(null);
                           setEditingMessage('');
                         }}
-                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-all"
+                        className="flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-600 transition-all"
                       >
                         <ArrowLeft size={14} />
                         Voltar
                       </button>
-                      <span className="text-xs font-bold text-muted-foreground uppercase">Editar Mensagem</span>
+                      <span className="text-xs font-bold text-slate-400 uppercase">Editar Mensagem</span>
                     </div>
                     <textarea 
                       value={editingMessage}
                       onChange={(e) => setEditingMessage(e.target.value)}
                       rows={8}
-                      className="w-full p-4 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all resize-none"
+                      className="w-full p-4 bg-white border border-slate-200 rounded-xl text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all resize-none"
                     />
                     <button 
                       disabled={isProcessing}
                       onClick={handleManualSend}
-                      className="w-full bg-primary text-primary-foreground py-3 rounded-xl font-bold flex items-center justify-center gap-2 hover:opacity-90 transition-all disabled:opacity-50"
+                      className="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all disabled:opacity-50"
                     >
                       {isProcessing ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
                       Enviar Agora
@@ -1045,7 +1045,7 @@ export default function InvoicesPage() {
                       setSelectedTemplate(null);
                       setEditingMessage('');
                     }}
-                    className="w-full px-4 py-2 text-muted-foreground text-sm font-medium hover:text-foreground transition-all"
+                    className="w-full px-4 py-2 text-slate-500 text-sm font-medium hover:text-slate-800 transition-all"
                   >
                     Cancelar
                   </button>
