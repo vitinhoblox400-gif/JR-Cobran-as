@@ -197,6 +197,13 @@ export async function GET(req: NextRequest) {
 
           let shouldSendToday = todayStr === dispatchDate;
 
+          // Se a data de envio já passou, e é uma notificação no dia ou pós-vencimento (offset <= 0),
+          // ativamos o envio para que faturas cadastradas retroativamente ou falhas do sistema sejam compensadas.
+          // O Idempotency Check garante que ela não seja enviada mais de 1 vez.
+          if (!shouldSendToday && offset <= 0 && todayStr > dispatchDate) {
+            shouldSendToday = true;
+          }
+
           // Se ainda assim não devemos enviar hoje (por exemplo, é antes do vencimento e o dia ainda não chegou)
           if (!shouldSendToday) {
             continue;

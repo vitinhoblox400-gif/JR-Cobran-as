@@ -94,6 +94,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
 
+  React.useEffect(() => {
+    // Ping cron in background every 5 minutes while the panel is left open.
+    // This helps circumvent the lack of Vercel crons in preview.
+    const runCron = () => {
+      fetch('/cron-run?manual=true').catch(() => {});
+    };
+    runCron(); // run once on layout mount
+    const interval = setInterval(runCron, 1000 * 60 * 5); // every 5 mins
+    return () => clearInterval(interval);
+  }, []);
+
   return (
     <div className="flex h-screen bg-background text-foreground font-sans selection:bg-primary/30 overflow-hidden">
       {/* Desktop Sidebar */}
