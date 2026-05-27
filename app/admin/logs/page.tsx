@@ -118,7 +118,7 @@ export default function LogsPage() {
             <div className="flex items-center gap-3 bg-background border border-border rounded-2xl px-4 py-2">
               <Filter size={16} className="text-muted-foreground" />
               <select 
-                className="bg-transparent border-none rounded-xl text-xs font-black uppercase tracking-widest focus:outline-none focus:ring-0 cursor-pointer"
+                className="bg-transparent text-foreground border-none rounded-xl text-xs font-black uppercase tracking-widest focus:outline-none focus:ring-0 cursor-pointer [&>option]:bg-background [&>option]:text-foreground"
                 value={kindFilter}
                 onChange={(e) => setKindFilter(e.target.value)}
               >
@@ -132,7 +132,7 @@ export default function LogsPage() {
             <div className="flex items-center gap-3 bg-background border border-border rounded-2xl px-4 py-2">
               <Filter size={16} className="text-muted-foreground" />
               <select 
-                className="bg-transparent border-none rounded-xl text-xs font-black uppercase tracking-widest focus:outline-none focus:ring-0 cursor-pointer"
+                className="bg-transparent text-foreground border-none rounded-xl text-xs font-black uppercase tracking-widest focus:outline-none focus:ring-0 cursor-pointer [&>option]:bg-background [&>option]:text-foreground"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
