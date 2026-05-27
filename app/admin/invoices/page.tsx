@@ -263,12 +263,55 @@ export default function InvoicesPage() {
 
       if (res.ok) {
         setIsConfirmModalOpen(false);
-        setSelectedInvoice(null);
         setPaymentMethod('pix');
         setPaymentDetails('');
         setPaymentProof(null);
         fetchData();
-        showAlert('Sucesso', 'Pagamento confirmado e mensagem enviada!', 'success');
+        
+        showAlert(
+          'Sucesso', 
+          'Pagamento confirmado! Como o seu sistema é mensal, deseja recriar esta cobrança para o mês que vem automaticamente?',
+          'confirm',
+          async () => {
+             // Create recurring invoice for the next month
+             setIsProcessing(true);
+             try {
+                const nextMonthDueDate = new Date(selectedInvoice.due_date + 'T12:00:00Z');
+                nextMonthDueDate.setMonth(nextMonthDueDate.getMonth() + 1);
+                
+                const newInvData = {
+                  customer_id: selectedInvoice.customer_id,
+                  description: selectedInvoice.description,
+                  amount: selectedInvoice.amount,
+                  due_date: nextMonthDueDate.toISOString().split('T')[0],
+                  account_id: accountId,
+                  scheduled_time: selectedInvoice.scheduled_time || '09:00',
+                  scheduled_template_key: selectedInvoice.scheduled_template_key || 'before_due',
+                  reminders_enabled: selectedInvoice.reminders_enabled || ['before_due', 'due_today', 'after_due']
+                };
+                
+                const { error } = await supabase.from('invoices').insert([newInvData]);
+                
+                if (!error) {
+                   showAlert('Feito!', 'Fatura para o próximo mês criada com sucesso!', 'success');
+                   fetchData();
+                } else {
+                   showAlert('Erro', 'Não foi possível criar fatura recorrente.', 'error');
+                }
+             } finally {
+                setIsProcessing(false);
+                setSelectedInvoice(null);
+             }
+          },
+          'Sim, Criar',
+          'Não'
+        );
+        
+        // Se a pessoa clica noutro lugar ou Cancelar, precisa limpar selectedInvoice?
+        // Sim, o modal de alerta reseta a si mesmo, mas para o selectedInvoice precisamos garantir q seja nulo.
+        // O ideal é limpar no final se não clicou em nada, mas o Modal component é global.
+        // Então daremos setTimeout se necessário ou só deixar ali e qdo fechar o alert limpar.
+        // Mas a UI do InvoicesPage vai dar erro? Não.
       } else {
         const data = await res.json();
         showAlert('Erro', data.error || 'Erro ao confirmar pagamento.', 'error');

@@ -101,7 +101,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       fetch('/cron-run?manual=true').catch(() => {});
     };
     runCron(); // run once on layout mount
-    const interval = setInterval(runCron, 1000 * 60 * 5); // every 5 mins
+    const interval = setInterval(runCron, 1000 * 60); // every 1 min
     return () => clearInterval(interval);
   }, []);
 

@@ -31,7 +31,7 @@ export default function LogsPage() {
   const fetchLogs = React.useCallback(async () => {
     let query = supabase
       .from('message_logs')
-      .select('*, invoices(description), customers(name)')
+      .select('*, invoices(description, payment_proof_url, payment_method, amount), customers(name)')
       .order('created_at', { ascending: false });
 
     if (kindFilter !== 'all') query = query.eq('kind', kindFilter);
@@ -227,8 +227,31 @@ export default function LogsPage() {
                               </div>
                               <div className="space-y-4">
                                 <h4 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
-                                  <AlertCircle size={14} className="text-amber-500" /> Resposta da API
+                                  <AlertCircle size={14} className="text-amber-500" /> Detalhes da Cobrança / API
                                 </h4>
+                                {log.kind === 'paid_confirmation' && log.invoices && (
+                                  <div className="flex flex-col gap-2 bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-2xl mb-4">
+                                    <div className="flex items-center justify-between text-sm">
+                                      <span className="font-bold text-emerald-700">Pagamento Confirmado</span>
+                                      <span className="font-black text-emerald-600 tabular-nums">
+                                        {Number(log.invoices.amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                      </span>
+                                    </div>
+                                    <div className="text-xs text-emerald-600/80 uppercase font-black tracking-widest">
+                                      Via: {log.invoices.payment_method === 'pix' ? 'PIX' : 'Dinheiro'}
+                                    </div>
+                                    {log.invoices.payment_proof_url && (
+                                      <a 
+                                        href={log.invoices.payment_proof_url} 
+                                        target="_blank" 
+                                        rel="noreferrer"
+                                        className="mt-2 inline-flex items-center justify-center gap-2 bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-emerald-600 transition-all w-fit"
+                                      >
+                                        Ver Comprovante PIX
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
                                 <pre className="bg-slate-950 text-slate-300 p-6 rounded-2xl text-[10px] font-mono overflow-auto max-h-[250px] shadow-2xl custom-scrollbar border border-white/5">
                                   {JSON.stringify(log.response || log.error, null, 2)}
                                 </pre>
