@@ -187,8 +187,8 @@ export default function CustomersPage() {
         </button>
       </div>
 
-      <div className="bg-card rounded-[2.5rem] border border-border shadow-2xl overflow-hidden">
-        <div className="p-6 border-b border-border bg-muted/30 flex flex-col md:flex-row md:items-center gap-4">
+      <div className="bg-card rounded-3xl sm:rounded-[2.5rem] border border-border shadow-2xl overflow-hidden">
+        <div className="p-4 sm:p-6 border-b border-border bg-muted/30 flex flex-col md:flex-row md:items-center gap-4">
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
             <input 
@@ -205,47 +205,47 @@ export default function CustomersPage() {
           <table className="w-full text-left">
             <thead>
               <tr className="bg-muted/50 text-muted-foreground text-[10px] font-black uppercase tracking-[0.2em]">
-                <th className="px-8 py-5">Cliente</th>
-                <th className="px-8 py-5">Telefone</th>
-                <th className="px-8 py-5">Data de Cadastro</th>
-                <th className="px-8 py-5 text-right">Ações</th>
+                <th className="px-4 sm:px-8 py-4 sm:py-5">Cliente</th>
+                <th className="px-4 sm:px-8 py-4 sm:py-5">Telefone</th>
+                <th className="px-4 sm:px-8 py-4 sm:py-5">Data de Cadastro</th>
+                <th className="px-4 sm:px-8 py-4 sm:py-5 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {loading ? (
-                <tr><td colSpan={4} className="px-8 py-12 text-center text-muted-foreground animate-pulse font-bold uppercase tracking-widest text-xs">Carregando Clientes...</td></tr>
+                <tr><td colSpan={4} className="px-4 sm:px-8 py-12 text-center text-muted-foreground animate-pulse font-bold uppercase tracking-widest text-xs">Carregando Clientes...</td></tr>
               ) : filteredCustomers.length === 0 ? (
-                <tr><td colSpan={4} className="px-8 py-12 text-center text-muted-foreground italic">Nenhum cliente encontrado.</td></tr>
+                <tr><td colSpan={4} className="px-4 sm:px-8 py-12 text-center text-muted-foreground italic">Nenhum cliente encontrado.</td></tr>
               ) : filteredCustomers.map((customer) => (
                 <tr key={customer.id} className="hover:bg-muted/30 transition-all group">
-                  <td className="px-8 py-5">
+                  <td className="px-4 sm:px-8 py-4 sm:py-5">
                     <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center font-black text-lg border border-primary/20">
+                      <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-primary/10 text-primary flex items-center justify-center font-black text-base sm:text-lg border border-primary/20 shrink-0">
                         {customer.name.charAt(0).toUpperCase()}
                       </div>
-                      <span className="font-bold text-foreground">{customer.name}</span>
+                      <span className="font-bold text-foreground line-clamp-1">{customer.name}</span>
                     </div>
                   </td>
-                  <td className="px-8 py-5 text-muted-foreground text-sm font-medium">
+                  <td className="px-4 sm:px-8 py-4 sm:py-5 text-muted-foreground text-sm font-medium whitespace-nowrap">
                     <div className="flex items-center gap-2">
-                      <Phone size={14} className="text-primary" />
+                      <Phone size={14} className="text-primary shrink-0" />
                       {customer.phone}
                     </div>
                   </td>
-                  <td className="px-8 py-5 text-muted-foreground text-sm font-medium">
+                  <td className="px-4 sm:px-8 py-4 sm:py-5 text-muted-foreground text-sm font-medium whitespace-nowrap">
                     {new Date(customer.created_at).toLocaleDateString('pt-BR')}
                   </td>
-                  <td className="px-8 py-5 text-right">
-                    <div className="flex items-center justify-end gap-3 opacity-0 group-hover:opacity-100 transition-all">
+                  <td className="px-4 sm:px-8 py-4 sm:py-5 text-right">
+                    <div className="flex items-center justify-end gap-1.5 sm:gap-3 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-all">
                       <button 
                         onClick={() => openEditModal(customer)}
-                        className="p-3 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-xl transition-all border border-transparent hover:border-primary/20"
+                        className="p-2 sm:p-3 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-xl transition-all border border-transparent hover:border-primary/20"
                       >
                         <Edit2 size={18} />
                       </button>
                       <button 
                         onClick={() => handleDeleteCustomer(customer.id)}
-                        className="p-3 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl transition-all border border-transparent hover:border-destructive/20"
+                        className="p-2 sm:p-3 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl transition-all border border-transparent hover:border-destructive/20"
                       >
                         <Trash2 size={18} />
                       </button>

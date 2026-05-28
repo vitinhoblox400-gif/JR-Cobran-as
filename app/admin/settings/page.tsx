@@ -407,7 +407,7 @@ function SettingsContent() {
                     </div>
                     <div className="p-4 sm:p-5 bg-white dark:bg-[#0c1224] rounded-2xl border border-slate-200 dark:border-white/5 space-y-3 shadow-sm">
                       <h4 className="font-bold text-sm flex items-center gap-2 text-slate-800 dark:text-white">
-                        <Zap size={16} className="text-purple-400" />
+                        <Zap size={16} className="text-blue-500" />
                         Opção 2: Upstash QStash
                       </h4>
                       <ul className="text-xs text-slate-500 space-y-2 list-disc list-inside">

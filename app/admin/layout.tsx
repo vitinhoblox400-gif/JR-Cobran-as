@@ -328,7 +328,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-[#0c1224] hover:bg-slate-100 dark:hover:bg-[#121a30] transition-all cursor-pointer shadow-sm"
             >
               <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block mr-1"></span>
-              <span>Tema Clássico</span>
+              <span className="hidden sm:inline">Tema Clássico</span>
             </button>
 
             {/* User Profile Info */}
@@ -358,7 +358,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, ease: 'easeOut' }}
-            className="p-6 md:p-8 max-w-[1600px] mx-auto w-full relative z-10"
+            className="p-4 sm:p-6 md:p-8 max-w-[1600px] mx-auto w-full relative z-10"
           >
             {children}
           </motion.div>

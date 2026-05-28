@@ -36,7 +36,7 @@ export function Modal({
       case 'success': return <CheckCircle2 className="text-emerald-500" size={24} />;
       case 'warning': return <AlertTriangle className="text-amber-500" size={24} />;
       case 'error': return <AlertCircle className="text-rose-500" size={24} />;
-      case 'confirm': return <Info className="text-indigo-500" size={24} />;
+      case 'confirm': return <Info className="text-blue-500" size={24} />;
       default: return <Info className="text-blue-500" size={24} />;
     }
   };
@@ -95,7 +95,7 @@ export function Modal({
                     className={`px-8 py-2.5 text-xs font-black uppercase tracking-widest text-white rounded-xl transition-all shadow-lg disabled:opacity-50 flex items-center gap-2 ${
                       type === 'error' ? 'bg-rose-500 hover:bg-rose-600 shadow-rose-500/20' :
                       type === 'warning' ? 'bg-amber-500 hover:bg-amber-600 shadow-amber-500/20' :
-                      'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-500/20'
+                      'bg-blue-600 hover:bg-blue-700 shadow-blue-600/20'
                     }`}
                   >
                     {loading && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
@@ -105,7 +105,7 @@ export function Modal({
                 {!showConfirm && !showCancel && (
                   <button
                     onClick={onClose}
-                    className="px-8 py-2.5 text-xs font-black uppercase tracking-widest text-white bg-indigo-500 hover:bg-indigo-600 rounded-xl transition-all shadow-lg shadow-indigo-500/20"
+                    className="px-8 py-2.5 text-xs font-black uppercase tracking-widest text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-lg shadow-blue-600/20"
                   >
                     Entendido
                   </button>

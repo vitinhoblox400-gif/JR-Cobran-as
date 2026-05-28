@@ -244,6 +244,13 @@ export async function GET(req: NextRequest) {
           const message = replaceVariables(templateText, variables);
 
           // 6. Send message
+          // Anti-spam delay: if we've already sent at least one message during this run, wait to simulate human-like intervals
+          if (results.sent > 0) {
+            const delayMs = Math.floor(Math.random() * (5000 - 2000 + 1)) + 2000;
+            log(`[Cron Anti-Spam] Aguardando ${delayMs}ms antes de enviar a próxima mensagem para evitar spam...`);
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+          }
+
           log(`[Cron Sending] Invoice ${invoice.id} to ${invoice.customers.phone} via ${instanceName}`);
           const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message, instanceName);
 
