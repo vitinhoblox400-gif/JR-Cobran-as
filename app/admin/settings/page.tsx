@@ -87,7 +87,14 @@ function SettingsContent() {
       const res = await fetch('/cron-run?manual=true');
       const data = await res.json();
       if (res.ok) {
-        showToast(`Cron executado!\nAnalisados: ${data.analyzed}\nEnviadas: ${data.sent}`);
+        let msg = `Cron executado!\nAnalisados: ${data.analyzed}\nEnviados: ${data.sent}\nIgnorados: ${data.ignored}`;
+        if (data.sent === 0 && data.ignored > 0) {
+           msg += `\nNenhuma fatura precisou de envio de mensagem hoje. Abra o console (F12) para os motivos exatos.`;
+        }
+        if (data.details && Array.isArray(data.details)) {
+           data.details.forEach((line: string) => console.log(line));
+        }
+        showToast(msg);
       } else {
         showToast(data.error || 'Erro ao executar cron', 'error');
       }

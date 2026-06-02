@@ -4,6 +4,7 @@ import { sendWhatsAppMessage, replaceVariables } from '@/lib/whatsapp';
 import { format } from 'date-fns';
 import { getAccount } from '@/lib/supabase/account';
 import { getWhatsAppInstance } from '@/lib/supabase/whatsapp';
+import { safeInsertMessageLog } from '@/lib/supabase/safe-log';
 
 export async function POST(req: NextRequest) {
   try {
@@ -87,7 +88,7 @@ export async function POST(req: NextRequest) {
     console.log(`[Manual Send] Send result: ${sendResult.status}`, sendResult.error || '');
 
     // 5. Log result
-    await supabase.from('message_logs').insert({
+    const { error: insertError } = await safeInsertMessageLog(supabase, {
       account_id: account.id,
       invoice_id: invoice.id,
       customer_id: invoice.customer_id,
@@ -98,6 +99,10 @@ export async function POST(req: NextRequest) {
       error: sendResult.error || null,
       response: sendResult.response,
     });
+
+    if (insertError) {
+      console.error(`[Manual Send DB Error] Failed to write log: ${insertError.message}`);
+    }
 
     if (sendResult.status === 'SENT') {
       return NextResponse.json({ success: true });

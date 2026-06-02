@@ -29,18 +29,20 @@ export default function LogsPage() {
   const [expandedLog, setExpandedLog] = useState<string | null>(null);
 
   const fetchLogs = React.useCallback(async () => {
-    let query = supabase
-      .from('message_logs')
-      .select('*, invoices(description, payment_proof_url, payment_method, amount), customers(name)')
-      .order('created_at', { ascending: false });
-
-    if (kindFilter !== 'all') query = query.eq('kind', kindFilter);
-    if (statusFilter !== 'all') query = query.eq('status', statusFilter);
-
-    const { data } = await query;
-    setLogs(data || []);
-    setLoading(false);
-  }, [kindFilter, statusFilter, supabase]);
+    try {
+      const res = await fetch('/api/logs');
+      if (res.ok) {
+        const data = await res.json();
+        setLogs(data || []);
+      } else {
+        console.error('[Logs Page] Failed to fetch logs from API');
+      }
+    } catch (err) {
+      console.error('[Logs Page] Fetch error:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     const init = async () => {
@@ -50,11 +52,21 @@ export default function LogsPage() {
     init();
   }, [fetchLogs]);
 
-  const filteredLogs = logs.filter(log => 
-    log.customers?.name?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    log.phone?.includes(searchTerm) ||
-    log.message?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredLogs = logs.filter(log => {
+    // 1. Kind filter
+    if (kindFilter !== 'all' && log.kind !== kindFilter) return false;
+    
+    // 2. Status filter
+    if (statusFilter !== 'all' && log.status !== statusFilter) return false;
+
+    // 3. Search query
+    const searchLow = searchTerm.toLowerCase();
+    const matchesCustomer = log.customers?.name?.toLowerCase().includes(searchLow) || false;
+    const matchesPhone = log.phone?.includes(searchTerm) || false;
+    const matchesMessage = log.message?.toLowerCase().includes(searchLow) || false;
+
+    return matchesCustomer || matchesPhone || matchesMessage;
+  });
 
   const getStatusBadge = (status: string) => {
     switch (status) {

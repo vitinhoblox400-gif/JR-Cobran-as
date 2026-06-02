@@ -448,10 +448,16 @@ export default function InvoicesPage() {
           
           if (res.ok) {
             console.log('[Cron Manual Run Results]:', data);
+            
+            let message = `Processamento concluído! ${data.sent} mensagens enviadas.`;
+            if (data.sent === 0 && data.ignored > 0) {
+              message += `\n\n${data.ignored} faturas foram ignoradas. Motivos comuns:\n- O lembrete está agendado para uma data no futuro.\n- A fatura já passou da data de vencimento e o lembrete está obsoleto.\n- A mensagem já foi enviada anteriormente.\n\nVerifique o console (F12) para os logs detalhados.`;
+            }
+
             if (data.details && Array.isArray(data.details)) {
               data.details.forEach((line: string) => console.log(line));
             }
-            showAlert('Concluído', `Processamento concluído! ${data.sent} mensagens enviadas.`, 'success');
+            showAlert('Concluído', message, 'success');
             fetchData();
           } else {
             showAlert('Erro', data.error || 'Erro ao processar cobranças.', 'error');

@@ -4,6 +4,7 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { sendWhatsAppMessage, replaceVariables } from '@/lib/whatsapp';
 import { format, addDays } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
+import { safeInsertMessageLog } from '@/lib/supabase/safe-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,22 +112,47 @@ export async function GET(req: NextRequest) {
   };
 
   try {
-    // 1. Fetch all accounts with connected WhatsApp instances
-    const { data: accounts, error: accError } = await supabaseAdmin
+    // 1. Fetch available accounts and their WhatsApp instances
+    // We fetch any records from whatsapp_instances. If empty, we fall back to all accounts to maximize reliability.
+    const { data: instances, error: accError } = await supabaseAdmin
       .from('whatsapp_instances')
-      .select('account_id, instance_name')
-      .eq('status', 'connected');
+      .select('account_id, instance_name, status');
 
     if (accError) throw accError;
 
-    if (!accounts || accounts.length === 0) {
-      log('[Cron] No connected WhatsApp instances found');
-      return NextResponse.json(results);
+    let accountsToProcess: { account_id: string; instance_name: string }[] = [];
+
+    if (instances && instances.length > 0) {
+      log(`[Cron] Encontradas ${instances.length} instâncias mapeadas no banco.`);
+      accountsToProcess = instances.map(i => ({
+        account_id: i.account_id,
+        instance_name: i.instance_name
+      }));
+    } else {
+      // Fallback: If no instances exist in the table, let's fetch all active accounts
+      // and use EVOLUTION_INSTANCE as the default instance name. This is crucial for local testing or initial setups where row is missing.
+      const { data: dbAccounts, error: dbAccError } = await supabaseAdmin
+        .from('accounts')
+        .select('id');
+      
+      if (dbAccError) throw dbAccError;
+
+      if (!dbAccounts || dbAccounts.length === 0) {
+        log('[Cron Skip] Nenhuma conta de usuário ou instância de WhatsApp cadastrada no sistema.');
+        return NextResponse.json(results);
+      }
+
+      const defaultInstance = process.env.EVOLUTION_INSTANCE || 'whatsapp';
+      log(`[Cron Fallback] Nenhuma instância gravada encontrada. Usando a instância padrão "${defaultInstance}" do env para ${dbAccounts.length} contas.`);
+      accountsToProcess = dbAccounts.map(a => ({
+        account_id: a.id,
+        instance_name: defaultInstance
+      }));
     }
 
-    log(`[Cron] Found ${accounts.length} connected instances: ${accounts.map(a => a.instance_name).join(', ')}`);
+    log(`[Cron] Processando envios para as seguintes contas: ${accountsToProcess.map(a => `${a.account_id} (${a.instance_name})`).join(', ')}`);
 
-    for (const account of accounts) {
+    for (const account of accountsToProcess) {
       const accountId = account.account_id;
       const instanceName = account.instance_name;
 
@@ -172,14 +198,29 @@ export async function GET(req: NextRequest) {
         const scheduledTime = invoice.scheduled_time || '09:00:00';
         const [sHour, sMinute] = (typeof scheduledTime === 'string' && scheduledTime.includes(':') ? scheduledTime : '09:00:00').split(':').map(Number);
         
-        // Se a hora atual de hoje ainda não chegou na hora agendada, e NÃO é chamada manual
-        // bloqueamos o envio. Lembretes 'atrasados' (já passaram do dia) poderiam rodar em 00h, mas manter
-        // a hora agendada é consistente para a pessoa não receber de madrugada.
-        if (!isManual && (currentHour < sHour || (currentHour === sHour && currentMinute < sMinute))) {
-          log(`[Cron Skip] Invoice ${invoice.id}: Scheduled for ${scheduledTime}, current time ${currentHour}:${currentMinute}`);
+        // Se a hora atual de hoje ainda não chegou na hora agendada, bloqueia o envio.
+        // Se for execução manual, ignoramos a hora para permitir testes e processamento imediatos.
+        const isTimeReached = isManual || currentHour > sHour || (currentHour === sHour && currentMinute >= sMinute);
+        if (!isTimeReached) {
+          log(`[Cron Skip] Invoice ${invoice.id}: Schedule is ${scheduledTime}, but current time is ${currentHour.toString().padStart(2, '0')}:${currentMinute.toString().padStart(2, '0')}. Time not reached yet.`);
           results.ignored++;
           continue;
         }
+
+        // 1. Fetch already sent reminders of this invoice in one single query
+        const { data: sentLogs, error: logFetchError } = await supabaseAdmin
+          .from('message_logs')
+          .select('kind')
+          .eq('invoice_id', invoice.id);
+
+        if (logFetchError) {
+          log(`[Cron DB Error] Error fetching message_logs for invoice ${invoice.id}: ${logFetchError.message}`);
+        }
+
+        const sentKinds = new Set((sentLogs || []).map(l => l.kind));
+
+        // 2. Build list of currently eligible, unsent reminders
+        const eligibleReminders = [];
 
         for (const kind of reminders) {
           const templateInfo = templateMap[kind];
@@ -188,92 +229,100 @@ export async function GET(req: NextRequest) {
             continue;
           }
 
+          if (sentKinds.has(kind)) {
+            // Already sent previously
+            log(`[Cron Skip] Invoice ${invoice.id}: '${kind}' reminder already sent previously.`);
+            continue;
+          }
+
           const offset = templateInfo.offset;
-          
-          // Calcula a data exata em que esta mensagem deveria ser enviada
-          // offset > 0 (ex: 2): dispatchDate = due_date - 2
-          // offset <= 0 (ex: -7): dispatchDate = due_date + 7
+          // Calculate exact dispatch date: due_date minus offset_days (offset <= 0 adds days)
           const dispatchDate = format(addDays(new Date(invoice.due_date + 'T12:00:00Z'), -offset), 'yyyy-MM-dd');
 
-          let shouldSendToday = todayStr === dispatchDate;
-
-          // Se a data de envio já passou, e é uma notificação no dia ou pós-vencimento (offset <= 0),
-          // ativamos o envio para que faturas cadastradas retroativamente ou falhas do sistema sejam compensadas.
-          // O Idempotency Check garante que ela não seja enviada mais de 1 vez.
-          if (!shouldSendToday && offset <= 0 && todayStr > dispatchDate) {
-            shouldSendToday = true;
+          // Obsolete filter rules:
+          // If today > due_date: pre-due (offset > 0) or due-day (offset == 0) reminders are obsolete.
+          if (offset > 0 && todayStr > invoice.due_date) {
+            log(`[Cron Skip] Invoice ${invoice.id}: '${kind}' reminder is obsolete (pre-due but invoice is past due).`);
+            continue;
           }
-
-          // Se ainda assim não devemos enviar hoje (por exemplo, é antes do vencimento e o dia ainda não chegou)
-          if (!shouldSendToday) {
+          if (offset === 0 && todayStr > invoice.due_date) {
+            log(`[Cron Skip] Invoice ${invoice.id}: '${kind}' reminder is obsolete (due today but invoice is past due).`);
             continue;
           }
 
-          log(`[Cron Processing] Invoice ${invoice.id}: Due ${invoice.due_date}, Kind ${kind}, Time ${scheduledTime}, Target ${dispatchDate}`);
-
-          const templateText = templateInfo.text;
-          if (!templateText) {
-            log(`[Cron Skip] Invoice ${invoice.id}: Template '${kind}' text is empty`);
+          // If dispatch date is in the future, it's not due yet
+          if (todayStr < dispatchDate) {
+            log(`[Cron Skip] Invoice ${invoice.id}: '${kind}' reminder scheduled for ${dispatchDate} (today is ${todayStr}).`);
             continue;
           }
 
-          // 4. Idempotency check: Verifica se ESSA mensagem para ESTA fatura JÁ FOI ENVIADA em ALGUM MOMENTO.
-          // Isso impede que enviar notificações retroativas cause spam todos os dias.
-          const { data: existingLog } = await supabaseAdmin
-            .from('message_logs')
-            .select('id')
-            .eq('account_id', accountId)
-            .eq('invoice_id', invoice.id)
-            .eq('kind', kind)
-            .limit(1)
-            .maybeSingle();
-
-          if (existingLog) {
-            log(`[Cron Skip] Invoice ${invoice.id}: Template ${kind} already sent EVER`);
-            continue;
-          }
-
-          // 5. Prepare message
-          const variables = {
-            nome: invoice.customers.name,
-            descricao: invoice.description,
-            valor: Number(invoice.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-            data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
-          };
-
-          const message = replaceVariables(templateText, variables);
-
-          // 6. Send message
-          // Anti-spam delay: if we've already sent at least one message during this run, wait to simulate human-like intervals
-          if (results.sent > 0) {
-            const delayMs = Math.floor(Math.random() * (5000 - 2000 + 1)) + 2000;
-            log(`[Cron Anti-Spam] Aguardando ${delayMs}ms antes de enviar a próxima mensagem para evitar spam...`);
-            await new Promise((resolve) => setTimeout(resolve, delayMs));
-          }
-
-          log(`[Cron Sending] Invoice ${invoice.id} to ${invoice.customers.phone} via ${instanceName}`);
-          const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message, instanceName);
-
-          // 7. Log result
-          await supabaseAdmin.from('message_logs').insert({
-            account_id: accountId,
-            invoice_id: invoice.id,
-            customer_id: invoice.customer_id,
+          eligibleReminders.push({
             kind,
-            phone: invoice.customers.phone,
-            message,
-            status: sendResult.status,
-            error: sendResult.error || null,
-            response: sendResult.response,
+            offset,
+            dispatchDate,
+            text: templateInfo.text,
           });
+        }
 
-          if (sendResult.status === 'SENT') {
-            results.sent++;
-            log(`[Cron Success] Invoice ${invoice.id} sent`);
-          } else {
-            results.errors++;
-            log(`[Cron Send Error] Invoice ${invoice.id}: ${sendResult.error}`);
-          }
+        if (eligibleReminders.length === 0) {
+          log(`[Cron Skip] Invoice ${invoice.id}: No eligible unsent reminders found.`);
+          results.ignored++;
+          continue;
+        }
+
+        // 3. Select the single best reminder to send (the one with the latest dispatchDate closest to today)
+        // Sort descending: latest first
+        eligibleReminders.sort((a, b) => b.dispatchDate.localeCompare(a.dispatchDate));
+        const selectedReminder = eligibleReminders[0];
+
+        log(`[Cron Processing] Invoice ${invoice.id}: Selected reminder '${selectedReminder.kind}' (Dispatch Date: ${selectedReminder.dispatchDate})`);
+
+        // 4. Prepare message content
+        const variables = {
+          nome: invoice.customers.name,
+          descricao: invoice.description,
+          valor: Number(invoice.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+          data_vencimento: format(new Date(invoice.due_date + 'T12:00:00Z'), 'dd/MM/yyyy'),
+        };
+
+        const message = replaceVariables(selectedReminder.text, variables);
+
+        // 5. Anti-spam delay between individual dispatches
+        if (results.sent > 0) {
+          const delayMs = Math.floor(Math.random() * (5000 - 2000 + 1)) + 2000;
+          log(`[Cron Anti-Spam] Aguardando ${delayMs}ms antes de enviar a próxima mensagem...`);
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+
+        // 6. Send message via WhatsApp API
+        log(`[Cron Sending] Invoice ${invoice.id} to ${invoice.customers.phone} via ${instanceName}`);
+        const sendResult = await sendWhatsAppMessage(invoice.customers.phone, message, instanceName);
+
+        // 7. Log result to database
+        const { error: insertError } = await safeInsertMessageLog(supabaseAdmin, {
+          account_id: accountId,
+          invoice_id: invoice.id,
+          customer_id: invoice.customer_id,
+          kind: selectedReminder.kind,
+          phone: invoice.customers.phone,
+          message,
+          status: sendResult.status,
+          error: sendResult.error || null,
+          response: sendResult.response,
+        });
+
+        if (insertError) {
+          log(`[Cron Insert Log Warning] Falha ao gravar log no banco: ${insertError.message}`);
+        } else {
+          log(`[Cron Insert Log Success] Log gravado com sucesso no banco para faturamento!`);
+        }
+
+        if (sendResult.status === 'SENT') {
+          results.sent++;
+          log(`[Cron Success] Invoice ${invoice.id} sent`);
+        } else {
+          results.errors++;
+          log(`[Cron Send Warning] Invoice ${invoice.id}: ${sendResult.error}`);
         }
       }
     }

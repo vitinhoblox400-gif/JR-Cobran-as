@@ -4,6 +4,7 @@ import { sendWhatsAppMessage, sendWhatsAppMedia, replaceVariables } from '@/lib/
 import { format } from 'date-fns';
 import { getAccount } from '@/lib/supabase/account';
 import { getWhatsAppInstance } from '@/lib/supabase/whatsapp';
+import { safeInsertMessageLog } from '@/lib/supabase/safe-log';
 
 export async function POST(req: NextRequest) {
   try {
@@ -125,7 +126,7 @@ export async function POST(req: NextRequest) {
         }
 
         // 4. Log result
-        await supabase.from('message_logs').insert({
+        const { error: insertError } = await safeInsertMessageLog(supabase, {
           account_id: account.id,
           invoice_id: invoice.id,
           customer_id: invoice.customer_id,
@@ -136,6 +137,10 @@ export async function POST(req: NextRequest) {
           error: sendResult.error || null,
           response: sendResult.response,
         });
+
+        if (insertError) {
+          console.error(`[Confirm Paid DB Error] Failed to write log: ${insertError.message}`);
+        }
       }
     }
 

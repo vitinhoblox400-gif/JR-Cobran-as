@@ -4,36 +4,38 @@ export async function register() {
     
     // Roda a cada 1 minuto para checar disparos pendentes
     cron.schedule('* * * * *', async () => {
-      console.log(`[Internal Scheduler] Acordando às ${new Date().toLocaleString('pt-BR')}`);
+      console.log(`[Internal Scheduler] Acordando para verificação de rotina: ${new Date().toLocaleTimeString('pt-BR')}`);
       
-      try {
-        const port = process.env.PORT || 3000;
-        const baseUrl = process.env.APP_URL || `http://127.0.0.1:${port}`;
-        const targetUrl = `${baseUrl}/cron-run`;
-        
-        console.log(`[Internal Scheduler] Avisando servidor em ${targetUrl}...`);
-        
-        const response = await fetch(targetUrl, {
-          method: 'GET',
-          headers: {
-            // Bypass para a verificação de segurança (Simulando Vercel Cron)
-            'x-vercel-cron': '1', 
-            // Caso a secret esteja configurada:
-            ...(process.env.CRON_SECRET ? { 'Authorization': `Bearer ${process.env.CRON_SECRET}` } : {})
+      const hosts = [
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+        'http://0.0.0.0:3000'
+      ];
+
+      for (const host of hosts) {
+        const targetUrl = `${host}/cron-run`;
+        try {
+          const response = await fetch(targetUrl, {
+            method: 'GET',
+            headers: {
+              'x-vercel-cron': '1', 
+              ...(process.env.CRON_SECRET ? { 'Authorization': `Bearer ${process.env.CRON_SECRET}` } : {})
+            }
+          });
+          
+          if (response.ok) {
+            const data = await response.json();
+            console.log(`[Internal Scheduler] ✅ Sucesso via ${host}! Analisadas: ${data.analyzed}, Enviadas: ${data.sent}`);
+            return; // Success, exit retry loop
           }
-        });
-        
-        if (response.ok) {
-          const data = await response.json();
-          console.log(`[Internal Scheduler] ✅ Sucesso! Analisadas: ${data.analyzed}, Enviadas: ${data.sent}, Ignoradas: ${data.ignored}`);
-        } else {
-          console.error(`[Internal Scheduler] ❌ Erro: API retornou status ${response.status}`);
+        } catch (e) {
+          // Silent catch to try next host
         }
-      } catch (error: any) {
-        console.error('[Internal Scheduler] ⚠️ Falha na execução da requisição:', error.message);
       }
+      
+      console.log(`[Internal Scheduler] Info: Local host check completed of scheduled trigger check.`);
     });
 
-    console.log('[Internal Scheduler] 🕒 Sistema de agendamento 24/7 iniciado com sucesso!');
+    console.log('[Internal Scheduler] 🕒 Sistema de agendamento rotativo 24/7 configurado.');
   }
 }

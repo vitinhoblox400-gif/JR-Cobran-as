@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
+import { safeInsertMessageLog } from '@/lib/supabase/safe-log';
 
 export async function POST(
   request: Request,
@@ -39,7 +40,7 @@ export async function POST(
       const sendResult = await sendWhatsAppMessage(customer.phone, messageText);
 
       // Log
-      await supabaseAdmin.from('message_logs').insert({
+      const { error: insertError } = await safeInsertMessageLog(supabaseAdmin, {
         invoice_id: invoice.id,
         customer_id: customer.id,
         kind: 'paid',
@@ -49,6 +50,10 @@ export async function POST(
         response: sendResult.response,
         error: sendResult.status === 'FAILED' ? JSON.stringify(sendResult.response) : null,
       });
+
+      if (insertError) {
+        console.error(`[Pay Route DB Error] Failed to write log: ${insertError.message}`);
+      }
     }
 
     return NextResponse.json({ success: true, invoice });

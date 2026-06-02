@@ -247,14 +247,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         }
       });
     }
-
-    // Background cron runner
-    const runCron = () => {
-      fetch('/cron-run?manual=true').catch(() => {});
-    };
-    runCron();
-    const interval = setInterval(runCron, 1000 * 60); // every 1 min
-    return () => clearInterval(interval);
   }, [pathname]); // Refresh user representation when navigating
 
   return (
